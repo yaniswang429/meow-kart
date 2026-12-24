@@ -147,6 +147,175 @@
         }
       }
     },
+    "cafe": {
+      "b": {
+        ".read": true,
+        ".indexOn": [
+          "r"
+        ],
+        "$k": {
+          ".write": "newData.exists()",
+          ".validate": "$k.matches(/^[0-9a-z_]{1,80}$/) && newData.hasChildren([\"n\", \"r\", \"st\", \"lv\", \"ca\", \"d\"]) && (!data.exists() || newData.child(\"r\").val() >= data.child(\"r\").val())",
+          "n": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+          },
+          "r": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000"
+          },
+          "st": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60"
+          },
+          "lv": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 20"
+          },
+          "ca": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 200"
+          },
+          "d": {
+            ".validate": "newData.val() == now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "s": {
+        "$k": {
+          ".read": true,
+          ".write": "newData.exists()",
+          ".validate": "$k.matches(/^[0-9a-z_]{1,80}$/) && newData.hasChildren([\"n\", \"v\", \"d\"])",
+          "n": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+          },
+          "v": {
+            ".validate": "newData.isString() && newData.val().length <= 20000"
+          },
+          "d": {
+            ".validate": "newData.val() == now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "d": {
+        ".read": true,
+        "$day": {
+          ".indexOn": [
+            "c"
+          ],
+          "$k": {
+            ".write": "newData.exists() && (!data.exists() || newData.child(\"c\").val() < data.child(\"c\").val() || (newData.child(\"c\").val() == data.child(\"c\").val() && newData.child(\"w\").val() < data.child(\"w\").val()))",
+            ".validate": "$day.matches(/^[0-9]{5,6}$/) && $k.matches(/^[0-9a-z_]{1,80}$/) && newData.hasChildren([\"n\", \"c\", \"w\", \"d\"])",
+            "n": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+            },
+            "c": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "w": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 3000"
+            },
+            "d": {
+              ".validate": "newData.val() == now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      },
+      "$other": {
+        ".read": false,
+        ".write": false
+      }
+    },
+    "move": {
+      "b": {
+        ".read": true,
+        ".indexOn": [
+          "r"
+        ],
+        "$k": {
+          ".write": "newData.exists()",
+          ".validate": "$k.matches(/^[0-9a-z_]{1,80}$/) && newData.hasChildren([\"n\", \"r\", \"st\", \"lv\", \"fu\", \"d\"]) && newData.child(\"r\").val() == newData.child(\"st\").val() * 100 + newData.child(\"lv\").val() && (!data.exists() || newData.child(\"r\").val() >= data.child(\"r\").val())",
+          "n": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+          },
+          "r": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 20000"
+          },
+          "st": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 180"
+          },
+          "lv": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60"
+          },
+          "fu": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999"
+          },
+          "d": {
+            ".validate": "newData.val() == now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "s": {
+        "$k": {
+          ".read": true,
+          ".write": "newData.exists()",
+          ".validate": "$k.matches(/^[0-9a-z_]{1,80}$/) && newData.hasChildren([\"n\", \"v\", \"d\"])",
+          "n": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+          },
+          "v": {
+            ".validate": "newData.isString() && newData.val().length <= 30000"
+          },
+          "d": {
+            ".validate": "newData.val() == now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "d": {
+        ".read": true,
+        "$day": {
+          ".indexOn": [
+            "c"
+          ],
+          "$k": {
+            ".write": "newData.exists() && (!data.exists() || newData.child(\"c\").val() < data.child(\"c\").val())",
+            ".validate": "$day.matches(/^[0-9]{5,6}$/) && $k.matches(/^[0-9a-z_]{1,80}$/) && newData.hasChildren([\"n\", \"c\", \"s\", \"t\", \"d\"]) && newData.child(\"c\").val() == (3 - newData.child(\"s\").val()) * 100000 + newData.child(\"t\").val()",
+            "n": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+            },
+            "c": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 236000"
+            },
+            "s": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 3"
+            },
+            "t": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 36000"
+            },
+            "d": {
+              ".validate": "newData.val() == now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      },
+      "$other": {
+        ".read": false,
+        ".write": false
+      }
+    },
     "kart": {
       "tt": {
         "$track": {
@@ -236,6 +405,89 @@
             ".validate": false
           }
         }
+      }
+    },
+    "market": {
+      "b": {
+        ".read": true,
+        ".indexOn": [
+          "r"
+        ],
+        "$k": {
+          ".write": "newData.exists()",
+          ".validate": "$k.matches(/^[0-9a-z_]{1,80}$/) && newData.hasChildren([\"n\", \"r\", \"st\", \"lv\", \"d\"]) && newData.child(\"r\").val() == newData.child(\"st\").val() * 100 + newData.child(\"lv\").val() && (!data.exists() || newData.child(\"r\").val() >= data.child(\"r\").val())",
+          "n": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+          },
+          "r": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 20000"
+          },
+          "st": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 180"
+          },
+          "lv": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60"
+          },
+          "d": {
+            ".validate": "newData.val() == now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "s": {
+        "$k": {
+          ".read": true,
+          ".write": "newData.exists()",
+          ".validate": "$k.matches(/^[0-9a-z_]{1,80}$/) && newData.hasChildren([\"n\", \"v\", \"d\"])",
+          "n": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+          },
+          "v": {
+            ".validate": "newData.isString() && newData.val().length <= 40000"
+          },
+          "d": {
+            ".validate": "newData.val() == now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "d": {
+        ".read": true,
+        "$day": {
+          ".indexOn": [
+            "c"
+          ],
+          "$k": {
+            ".write": "newData.exists() && (!data.exists() || newData.child(\"c\").val() < data.child(\"c\").val())",
+            ".validate": "$day.matches(/^[0-9]{5,6}$/) && $k.matches(/^[0-9a-z_]{1,80}$/) && newData.hasChildren([\"n\", \"c\", \"s\", \"t\", \"d\"]) && newData.child(\"c\").val() == (3 - newData.child(\"s\").val()) * 100000 + newData.child(\"t\").val()",
+            "n": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+            },
+            "c": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 236000"
+            },
+            "s": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 3"
+            },
+            "t": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 36000"
+            },
+            "d": {
+              ".validate": "newData.val() == now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      },
+      "$other": {
+        ".read": false,
+        ".write": false
       }
     },
     "$other": {
