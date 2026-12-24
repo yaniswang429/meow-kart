@@ -43,6 +43,7 @@ function canvasTex(w, h, draw, repeat) {
 }
 // 畫質：high（陰影、光暈、高解析度）或 low（省電）
 export const Q = { high: true };
+const KART_SCALE = 0.82;   // 比賽中卡丁車的大小（車庫展示維持原尺寸）
 const GLOW = [];   // 場景裡會發光的點（燈籠、路燈…），最後合成一個 Points
 const rnd = C.rng(4242);
 const pick = a => a[Math.floor(rnd() * a.length)];
@@ -397,20 +398,60 @@ function stripOpen(n, fn) {
 }
 const cedge = (Cu, j, d, dy) => [Cu.x[j] + Cu.nx[j] * d, Cu.y[j] + (dy || 0), Cu.z[j] + Cu.nz[j] * d];
 
+// 路面：寬 = 整條路，長 = 20 公尺一張（上下可以無縫接）
+const ROAD_M = 20;
 function roadTex(color, lines) {
-  return canvasTex(256, 256, (g, w, h) => {
+  const W = Q.high ? 512 : 256, H = Q.high ? 1024 : 512;
+  const t = canvasTex(W, H, (g, w, h) => {
+    const k = w / 512;
     g.fillStyle = color; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1400; i++) { const v = Math.random() * 30 - 15; g.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${Math.abs(v) / 200})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(6, 0, 7, h); g.fillRect(w - 13, 0, 7, h);
-    if (lines) { g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(w / 2 - 3, 0, 6, h * 0.45); }
+    const wrapY = (y, r, fn) => { fn(y); if (y < r) fn(y + h); if (y > h - r) fn(y - h); };
+    // 深淺不一的大斑塊（補過的柏油）
+    for (let i = 0; i < 46; i++) {
+      const x = Math.random() * w, y = Math.random() * h, r = (40 + Math.random() * 120) * k, dark = Math.random() < 0.6;
+      wrapY(y, r, yy => { const gr = g.createRadialGradient(x, yy, 0, x, yy, r); gr.addColorStop(0, dark ? 'rgba(0,0,0,.07)' : 'rgba(255,255,255,.05)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, yy - r, r * 2, r * 2); });
+    }
+    // 輪胎磨痕：賽車線附近比較黑、比較亮滑
+    for (const cx of [0.3, 0.42, 0.58, 0.7]) { const gr = g.createLinearGradient(w * (cx - 0.05), 0, w * (cx + 0.05), 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, 'rgba(0,0,0,.07)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(w * (cx - 0.05), 0, w * 0.1, h); }
+    // 柏油顆粒（大小兩種）
+    for (let i = 0; i < 16000 * k * k * 2; i++) { const l = Math.random() < 0.45; g.fillStyle = l ? `rgba(255,255,255,${0.05 + Math.random() * 0.1})` : `rgba(0,0,0,${0.05 + Math.random() * 0.12})`; const sz = Math.random() < 0.85 ? 1.5 * k : 3 * k; g.fillRect(Math.random() * w, Math.random() * h, sz, sz); }
+    // 細裂縫
+    g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = 1.2 * k;
+    for (let i = 0; i < 7; i++) { let x = w * (0.12 + Math.random() * 0.76), y = Math.random() * (h - 120 * k); g.beginPath(); g.moveTo(x, y); for (let n = 0; n < 6; n++) { x += (Math.random() - 0.5) * 30 * k; y += (8 + Math.random() * 18) * k; g.lineTo(x, y); } g.stroke(); }
+    // 白色邊線（有一點磨損）＋中間虛線（4 公尺線、6 公尺空）
+    const line = (x, y, lw, lh, a) => { g.fillStyle = `rgba(255,255,255,${a})`; g.fillRect(x, y, lw, lh); g.fillStyle = color; for (let i = 0; i < lh * lw / (40 * k * k); i++) { g.globalAlpha = 0.35; g.fillRect(x + Math.random() * lw, y + Math.random() * lh, 2 * k, 2 * k); } g.globalAlpha = 1; };
+    line(12 * k, 0, 12 * k, h, 0.92); line(w - 24 * k, 0, 12 * k, h, 0.92);
+    if (lines) { const per = h / ROAD_M; for (const y0 of [0, h / 2]) line(w / 2 - 5 * k, y0 + per * 0.5, 10 * k, per * 4, 0.6); }
   }, true);
+  t.anisotropy = Q.high ? 16 : 4;   // 斜看路面比較清楚（會自動限制在顯示卡支援的上限）
+  return t;
+}
+// 路緣：紅白相間，每塊之間有細縫、上緣有亮邊
+function curbTex(c1, c2) {
+  const t = canvasTex(64, 128, (g, w, h) => {
+    for (const [y, c] of [[0, c1], [h / 2, c2]]) {
+      g.fillStyle = c; g.fillRect(0, y, w, h / 2);
+      const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, 'rgba(0,0,0,.18)'); gr.addColorStop(0.35, 'rgba(255,255,255,.12)'); gr.addColorStop(1, 'rgba(0,0,0,.05)'); g.fillStyle = gr; g.fillRect(0, y, w, h / 2);
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, y, w, 2);
+    }
+    for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  }, true);
+  t.anisotropy = Q.high ? 8 : 4; return t;
 }
 function stripeTex(c1, c2) { return canvasTex(32, 64, (g, w, h) => { g.fillStyle = c1; g.fillRect(0, 0, w, h / 2); g.fillStyle = c2; g.fillRect(0, h / 2, w, h / 2); }, true); }
 function noiseTex(color, amt) {
-  return canvasTex(256, 256, (g, w, h) => {
+  const S = Q.high ? 512 : 256;
+  const t = canvasTex(S, S, (g, w, h) => {
+    const k = w / 256;
     g.fillStyle = color; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2500; i++) { const l = Math.random() < 0.5; g.fillStyle = l ? `rgba(255,255,255,${amt * Math.random()})` : `rgba(0,0,0,${amt * Math.random()})`; const s = 2 + Math.random() * 5; g.fillRect(Math.random() * w, Math.random() * h, s, s); }
+    // 大片深淺（不會看起來像一整片同色）
+    for (let i = 0; i < 26; i++) { const x = Math.random() * w, y = Math.random() * h, r = (30 + Math.random() * 70) * k; for (const [ox, oy] of [[0, 0], [w, 0], [-w, 0], [0, h], [0, -h]]) { const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r); gr.addColorStop(0, Math.random() < 0.5 ? `rgba(0,0,0,${amt * 0.6})` : `rgba(255,255,255,${amt * 0.5})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2); } }
+    for (let i = 0; i < 2500 * k * k; i++) { const l = Math.random() < 0.5; g.fillStyle = l ? `rgba(255,255,255,${amt * Math.random()})` : `rgba(0,0,0,${amt * Math.random()})`; const s = (1 + Math.random() * 4) * k; g.fillRect(Math.random() * w, Math.random() * h, s, s); }
+    // 細短筆觸（像草或砂紋）
+    g.lineWidth = k;
+    for (let i = 0; i < 900 * k * k; i++) { const x = Math.random() * w, y = Math.random() * h; g.strokeStyle = Math.random() < 0.5 ? `rgba(0,0,0,${amt * 0.9})` : `rgba(255,255,255,${amt * 0.8})`; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 3 * k, y - (2 + Math.random() * 4) * k); g.stroke(); }
   }, true);
+  t.anisotropy = Q.high ? 8 : 4; return t;
 }
 
 function buildTrackMesh(T, look, grp) {
@@ -418,7 +459,7 @@ function buildTrackMesh(T, look, grp) {
   const plankAt = new Set();
   if (look.scene === 'rooftop') for (const J of T.jumps) for (let o = 1; o < 22; o++) plankAt.add((J.i + o) % T.N);
   // 路面
-  const road = new THREE.Mesh(stripGeo(T, (i, s) => [[...edge(T, i, half, 0.03), 0, s / 10], [...edge(T, i, -half, 0.03), 1, s / 10]]),
+  const road = new THREE.Mesh(stripGeo(T, (i, s) => [[...edge(T, i, half, 0.03), 0, s * T.step / ROAD_M], [...edge(T, i, -half, 0.03), 1, s * T.step / ROAD_M]]),
     new THREE.MeshLambertMaterial({ map: roadTex(look.road, !look.indoor) }));
   road.material.map.repeat.set(1, 1); grp.add(road);
   // 木板橋（屋頂之間）
@@ -434,9 +475,10 @@ function buildTrackMesh(T, look, grp) {
     }
   }
   // 路緣（紅白）
-  const curbT = stripeTex(look.curb[0], look.curb[1]);
+  // 路緣（紅白，外側微微隆起）
+  const curbT = curbTex(look.curb[0], look.curb[1]);
   for (const s of [1, -1]) {
-    grp.add(new THREE.Mesh(stripGeo(T, (i, n) => s > 0 ? [[...edge(T, i, half + 1.0, 0.06), 0, n / 4], [...edge(T, i, half, 0.06), 1, n / 4]] : [[...edge(T, i, -half, 0.06), 0, n / 4], [...edge(T, i, -half - 1.0, 0.06), 1, n / 4]]),
+    grp.add(new THREE.Mesh(stripGeo(T, (i, n) => s > 0 ? [[...edge(T, i, half + 1.0, 0.13), 0, n / 4], [...edge(T, i, half, 0.04), 1, n / 4]] : [[...edge(T, i, -half, 0.04), 0, n / 4], [...edge(T, i, -half - 1.0, 0.13), 1, n / 4]]),
       new THREE.MeshLambertMaterial({ map: curbT })));
   }
   // 路肩
@@ -462,9 +504,11 @@ function buildTrackMesh(T, look, grp) {
   // 下方側壁（路堤或浮空路段的厚度）
   const floor = look.floor == null ? -0.5 : look.floor;
   const skirtCol = look.skirt || (look.ground ? new THREE.Color(look.ground).offsetHSL(0, -0.1, -0.15).getStyle() : '#a89ad8');
+  // 用 Lambert＋一點自發光，背光時不會變成一整片黑色
+  const skMat = new THREE.MeshLambertMaterial({ map: noiseTex(new THREE.Color(skirtCol).getStyle(), 0.16), side: THREE.DoubleSide, emissive: new THREE.Color(skirtCol).multiplyScalar(0.35) });
   for (const s of [1, -1]) {
     const dd = s * (wall + 0.5);
-    grp.add(new THREE.Mesh(stripGeo(T, (i) => [[...edge(T, i, dd, 0), 0, 0], [T.x[i] + T.nx[i] * dd, sk ? T.y[i] - sk : floor, T.z[i] + T.nz[i] * dd, 0, 1]]), toon(skirtCol, { side: THREE.DoubleSide })));
+    grp.add(new THREE.Mesh(stripGeo(T, (i, n) => [[...edge(T, i, dd, 0), n / 4, 0], [T.x[i] + T.nx[i] * dd, sk ? T.y[i] - sk : floor, T.z[i] + T.nz[i] * dd, n / 4, Math.max(1, (T.y[i] - (sk ? T.y[i] - sk : floor)) / 4)]]), skMat));
   }
   if (sk) grp.add(new THREE.Mesh(stripGeo(T, (i) => [[...edge(T, i, wall + 0.5, -sk), 0, 0], [...edge(T, i, -wall - 0.5, -sk), 1, 0]]), toon(skirtCol, { side: THREE.DoubleSide })));
   // 起跑線（黑白格）
@@ -473,17 +517,38 @@ function buildTrackMesh(T, look, grp) {
   buildGate(T, look, grp);
 }
 // 捷徑：土路（或木棧道、玻璃管…）＋兩側矮欄杆＋入口指示牌
+// 捷徑的泥土路／沙路：細小石子＋車輪壓出來的痕跡（沙地另外加沙紋）
+function gravelTex(color, sand) {
+  const S = Q.high ? 512 : 256;
+  const t = canvasTex(S, S, (g, w, h) => {
+    const k = w / 512;
+    g.fillStyle = color; g.fillRect(0, 0, w, h);
+    for (const cx of [0.3, 0.7]) { const gr = g.createLinearGradient(w * (cx - 0.1), 0, w * (cx + 0.1), 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, sand ? 'rgba(120,80,20,.12)' : 'rgba(60,35,10,.16)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(w * (cx - 0.1), 0, w * 0.2, h); }
+    if (sand) { g.lineWidth = 2 * k; for (let y = 0; y < h; y += 14 * k) { g.strokeStyle = 'rgba(255,255,255,.16)'; g.beginPath(); for (let x = 0; x <= w; x += 16 * k) g.lineTo(x, y + Math.sin(x / w * TAU * 3 + y) * 4 * k); g.stroke(); g.strokeStyle = 'rgba(120,80,20,.12)'; g.beginPath(); for (let x = 0; x <= w; x += 16 * k) g.lineTo(x, y + 3 * k + Math.sin(x / w * TAU * 3 + y) * 4 * k); g.stroke(); } }
+    const n = (sand ? 9000 : 5200) * k * k;
+    for (let i = 0; i < n; i++) {
+      const x = Math.random() * w, y = Math.random() * h, r = (sand ? 0.6 + Math.random() * 0.8 : 0.8 + Math.random() * 2.4) * k;
+      const v = Math.random();
+      g.fillStyle = v < 0.45 ? `rgba(60,35,15,${0.15 + Math.random() * 0.25})` : v < 0.8 ? `rgba(255,245,220,${0.12 + Math.random() * 0.25})` : `rgba(140,130,120,${0.3 + Math.random() * 0.3})`;
+      g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    }
+  }, true);
+  t.anisotropy = Q.high ? 16 : 4; return t;
+}
 function buildCuts(T, look, grp, wallMat, wallH) {
   if (!T.cuts.length) return;
   const kind = look.cut || 'dirt';
   const surf = {
-    dirt: () => noiseTex('#b08a5a', 0.22), sand: () => noiseTex('#e6c88a', 0.18), plank: () => canvasTex(128, 128, (g, w, h) => { for (let y = 0; y < h; y += 16) { g.fillStyle = (y / 16) % 2 ? '#a86f3e' : '#bf8450'; g.fillRect(0, y, w, 15); g.fillStyle = '#5a3a1e'; g.fillRect(0, y + 15, w, 1); } }, true),
+    dirt: () => gravelTex('#a9875a', false), sand: () => gravelTex('#e6c88a', true), plank: () => canvasTex(128, 128, (g, w, h) => { for (let y = 0; y < h; y += 16) { g.fillStyle = (y / 16) % 2 ? '#a86f3e' : '#bf8450'; g.fillRect(0, y, w, 15); g.fillStyle = '#5a3a1e'; g.fillRect(0, y + 15, w, 1); } }, true),
     candy: () => stripeTex('#ff9cc8', '#ffffff'), metal: () => canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#7a7f99'; g.fillRect(0, 0, w, h); g.strokeStyle = '#5a5f78'; g.lineWidth = 3; for (let x = 0; x < w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } for (let y = 0; y < h; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); } g.fillStyle = '#00e5ff'; g.fillRect(w / 2 - 3, 0, 6, h); }, true),
-  }[kind] || (() => noiseTex('#b08a5a', 0.2));
+  }[kind] || (() => gravelTex('#a9875a', false));
   const tex = surf(); const mat = new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   mat.userData.recv = true;
   const sk = look.ground === null ? 4 : null, floor = look.floor == null ? -0.5 : look.floor;
   const postI = new Inst(G.cylLo, toon(look.cutPost || '#8a5a3a'), 600);
+  // 下方側壁：用 Lambert＋一點自發光，背光時也不會變成一整片黑色
+  const skCol = new THREE.Color(look.skirt || (look.ground ? new THREE.Color(look.ground).offsetHSL(0, -0.1, -0.12).getStyle() : '#a89ad8'));
+  const skirtMat = new THREE.MeshLambertMaterial({ map: noiseTex('#' + skCol.getHexString(), 0.16), side: THREE.DoubleSide, emissive: skCol.clone().multiplyScalar(0.35) });
   for (const Cu of T.cuts) {
     const hb = Cu.half;
     const road = new THREE.Mesh(stripOpen(Cu.n, j => [[...cedge(Cu, j, hb + 0.6, 0.07), 0, j / 6], [...cedge(Cu, j, -hb - 0.6, 0.07), 1, j / 6]]), mat);
@@ -500,7 +565,7 @@ function buildCuts(T, look, grp, wallMat, wallH) {
       for (let j = j0; j < j1; j += 4) { const p = cedge(Cu, j, dd, 0); postI.add(p[0], p[1] + wallH * 0.45, p[2], 0.16, wallH * 0.9, 0.16); }
       // 下方側壁（木棧道就改成木樁）
       if (look.cutPier) { for (let j = 2; j < Cu.n - 2; j += 4) { const p = cedge(Cu, j, s * (hb + 0.5), 0); postI.add(p[0], (p[1] + floor - 1) / 2, p[2], 0.22, p[1] - floor + 1, 0.22); } continue; }
-      grp.add(new THREE.Mesh(stripOpen(Cu.n, j => [[...cedge(Cu, j, s * (hb + 0.8), 0), 0, 0], [Cu.x[j] + Cu.nx[j] * s * (hb + 0.8), sk ? Cu.y[j] - sk : floor, Cu.z[j] + Cu.nz[j] * s * (hb + 0.8), 0, 1]]), toon(look.skirt || (look.ground ? new THREE.Color(look.ground).offsetHSL(0, -0.1, -0.15).getStyle() : '#a89ad8'), { side: THREE.DoubleSide })));
+      grp.add(new THREE.Mesh(stripOpen(Cu.n, j => [[...cedge(Cu, j, s * (hb + 0.8), 0), j / 4, 0], [Cu.x[j] + Cu.nx[j] * s * (hb + 0.8), sk ? Cu.y[j] - sk : floor, Cu.z[j] + Cu.nz[j] * s * (hb + 0.8), j / 4, Math.max(1, (Cu.y[j] - floor) / 4)]]), skirtMat));
     }
     if (look.cutPier) grp.add(new THREE.Mesh(stripOpen(Cu.n, j => [[...cedge(Cu, j, hb + 0.6, -0.25), 0, 0], [...cedge(Cu, j, -hb - 0.6, -0.25), 1, 0]]), toon('#7a5230', { side: THREE.DoubleSide })));
     if (sk) grp.add(new THREE.Mesh(stripOpen(Cu.n, j => [[...cedge(Cu, j, hb + 0.8, -sk), 0, 0], [...cedge(Cu, j, -hb - 0.8, -sk), 1, 0]]), toon(look.skirt || '#a89ad8', { side: THREE.DoubleSide })));
@@ -603,10 +668,40 @@ class Inst {
   }
   done(grp) { this.m.instanceMatrix.needsUpdate = true; if (this.m.instanceColor) this.m.instanceColor.needsUpdate = true; grp.add(this.m); return this.m; }
 }
+// 路邊的小草叢（綠地放草、沙地放乾草）；每叢 5 片葉子，用 InstancedMesh 一次畫完
+let _tuftGeo;
+function tuftGeo() {
+  if (_tuftGeo) return _tuftGeo;
+  const pos = [];
+  for (let b = 0; b < 5; b++) { const a = b / 5 * TAU + 0.3, lean = 0.25 + (b % 2) * 0.15, cx = Math.cos(a), cz = Math.sin(a), px = -cz * 0.09, pz = cx * 0.09; pos.push(px, 0, pz, -px, 0, -pz, cx * lean, 1, cz * lean); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+  return (_tuftGeo = g);
+}
+function buildTufts(T, look, grp) {
+  if (!look.ground || look.indoor || look.tufts === false || grp.userData.groundY == null) return;
+  const hsl = {}; new THREE.Color(look.ground).getHSL(hsl);
+  const green = hsl.h > 0.17 && hsl.h < 0.45 && hsl.s > 0.2, dry = !green && hsl.h > 0.08 && hsl.h < 0.17 && hsl.l > 0.5;
+  if (!green && !dry) return;
+  const gy = grp.userData.groundY, base = new THREE.Color(look.ground);
+  const I = new Inst(tuftGeo(), new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), Q.high ? 2600 : 900);
+  const step = Q.high ? 2 : 4;
+  for (let i = 0; i < T.N; i += step) {
+    if (Math.abs(T.y[i] - gy) > 1.2) continue;   // 高架橋旁邊不放
+    for (const s of [1, -1]) {
+      if (rnd() < 0.35) continue;
+      const d = s * (T.wall + 0.8 + Math.pow(rnd(), 1.6) * 16), x = T.x[i] + T.nx[i] * d, z = T.z[i] + T.nz[i] * d;
+      if (!farFromTrack(T, x, z, 0.4)) continue;
+      const c = base.clone().offsetHSL((rnd() - 0.5) * 0.04, green ? 0.05 : -0.1, green ? -0.08 - rnd() * 0.12 : -0.18 - rnd() * 0.1);
+      const sc = 0.35 + rnd() * 0.45;
+      I.add(x, gy, z, sc, sc * (green ? 1.3 : 1.6), sc, rnd() * TAU, '#' + c.getHexString());
+    }
+  }
+  I.m.userData.dyn = true; I.done(grp);
+}
 function addGround(grp, B, look, y) {
   if (!look.ground) return;
   const g = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: noiseTex(look.ground, 0.1) }));
-  const S = B.r * 2 + 700; g.scale.set(S, 1, S); g.position.set(B.cx, y == null ? -0.5 : y, B.cz);
+  const S = B.r * 2 + 700; g.scale.set(S, 1, S); g.position.set(B.cx, y == null ? -0.5 : y, B.cz); grp.userData.groundY = g.position.y;
   g.material.map.repeat.set(S / 30, S / 30); grp.add(g);
 }
 function windowsTex(lit, base) {
@@ -1520,6 +1615,7 @@ export class KartRenderer {
     this.padTex = buildPads(T, grp).tex;
     buildJumps(T, grp);
     (SCENES[look.scene] || (() => {}))(T, B, grp, look);
+    buildTufts(T, look, grp);
     this.bake = bakeStatic(grp);
     if (Q.high) { grp.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.material && !o.material.isMeshBasicMaterial && !o.material.transparent && o.material !== outlineMat && o.material !== outlineBake) o.receiveShadow = true; }); buildGlow(S); }
     else GLOW.length = 0;
@@ -1538,7 +1634,7 @@ export class KartRenderer {
   }
   attachRace(R) {
     this.R = R; this.karts = [];
-    for (const k of R.karts) { const m = buildKart(k.ch, k.build); this.scene.add(m); this.karts.push(m); }
+    for (const k of R.karts) { const m = buildKart(k.ch, k.build); m.scale.setScalar(KART_SCALE); this.scene.add(m); this.karts.push(m); }
     this.boxGroup.clear(); this.coinGroup.clear();
     // 道具箱：裡面一顆貓掌方塊＋外面一層會變色的透明殼；小魚乾：同一種東西用 InstancedMesh 一次畫完
     const bm = new THREE.MeshToonMaterial({ map: itemBoxTex(), gradientMap: toonGrad, emissive: '#553355' });
@@ -1555,7 +1651,7 @@ export class KartRenderer {
     this.camInit = false;
     this.ghost = null;
   }
-  setGhost(charId, build) { if (this.ghost) this.scene.remove(this.ghost); this.ghost = buildKart(charId, build); this.ghost.traverse(o => { if (o.material && o.material !== outlineMat) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.38; o.material.depthWrite = false; } if (o.material === outlineMat) o.visible = false; }); this.scene.add(this.ghost); }
+  setGhost(charId, build) { if (this.ghost) this.scene.remove(this.ghost); this.ghost = buildKart(charId, build); this.ghost.scale.setScalar(KART_SCALE); this.ghost.traverse(o => { if (o.material && o.material !== outlineMat) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.38; o.material.depthWrite = false; } if (o.material === outlineMat) o.visible = false; }); this.scene.add(this.ghost); }
   moveGhost(g) { if (!this.ghost) return; if (!g) { this.ghost.visible = false; return; } this.ghost.visible = true; this.ghost.position.set(g[0], g[1], g[2]); this.ghost.rotation.y = -g[3]; }
 
   // 每一格：同步位置、特效、鏡頭
@@ -1576,7 +1672,7 @@ export class KartRenderer {
       m.rotation.z = (k.br >= 0 ? 0 : Math.atan(T.g[k.si])) + (k.air > 0 ? -k.vy * 0.015 : 0);
       u.kart.rotation.x = -(k.input.steer || 0) * 0.07 * (k.drift ? 2 : 1);
       u.kart.position.y = k.hop > 0 ? Math.sin((0.18 - k.hop) / 0.18 * Math.PI) * 0.35 : 0;
-      const sc = k.shrink > 0 ? 0.55 : 1; m.scale.lerp(new THREE.Vector3(sc, sc, sc), Math.min(1, dt * 8));
+      const sc = KART_SCALE * (k.shrink > 0 ? 0.55 : 1); m.scale.lerp(new THREE.Vector3(sc, sc, sc), Math.min(1, dt * 8));
       for (const w of u.wheels) { if (w.front) w.piv.rotation.y = (k.input.steer || 0) * 0.4; w.w.rotation.z -= k.sp * dt / w.r; }
       if (u.rocket) { u.rocketT = Math.max(0, (u.rocketT || 0) - dt); u.rocket.visible = u.rocketT > 0 && k.boost > 0; if (u.rocket.visible) u.rocket.rotation.x = Math.sin(this.clock * 30) * 0.05; }
       if (u.flag) u.flag.rotation.y = Math.sin(this.clock * 9 + i) * 0.35 - Math.min(0.5, k.sp / 60);

@@ -52,6 +52,8 @@ const ACCS = [
 const byId = a => Object.fromEntries(a.map(p => [p.id, p]));
 const BODY = byId(BODIES), WHEEL = byId(WHEELS);
 // 角色 + 車身 + 輪胎 → 實際能力
+const KART_R = 0.86;   // 卡丁車碰撞半徑（公尺）
+const SLIDE = 4.5;     // 追撞時後車往旁邊滑開的速度（公尺/秒）
 function kartStats(charId, build) {
   const c = CHAR[charId], b = BODY[build && build.body] || BODY.std, w = WHEEL[build && build.wheel] || WHEEL.std;
   return { spd: c.spd + b.spd + w.spd, acc: c.acc + b.acc + w.acc, hdl: c.hdl + b.hdl + w.hdl, wt: Math.max(0.5, c.wt + b.wt), off: 0.55 + w.off };
@@ -59,7 +61,7 @@ function kartStats(charId, build) {
 
 // 難度：極速（公尺/秒）與電腦實力
 const DIFFS = [
-  { id: 'easy', name: '輕鬆', vmax: 26, ai: [0.86, 0.93], rubber: 0.6, drift: 1, itemSmart: 0.5 },
+  { id: 'easy', name: '輕鬆', vmax: 26, ai: [0.885, 0.95], rubber: 0.6, drift: 1, itemSmart: 0.5 },
   { id: 'normal', name: '普通', vmax: 30, ai: [0.925, 0.975], rubber: 0.8, drift: 2, itemSmart: 0.75 },
   { id: 'hard', name: '困難', vmax: 33, ai: [0.95, 0.99], rubber: 0.9, drift: 3, itemSmart: 1.0 },
 ];
@@ -204,14 +206,16 @@ function makeKart(R, id, charId, human, slot, build) {
     input: { steer: 0, drift: false, item: false, brake: false }, prevItem: false, holdStart: null, stall: 0,
     ai: null, hop: 0, build: build || null, st: kartStats(charId, build), br: -1, bi: 0, bu: 0, bd: 0,
   };
-  if (!human) {
-    const D = R.diff, rr = R.rand;
-    k.ai = {
-      skill: lerp(D.ai[0], D.ai[1], rr()), lane: (rr() - 0.5) * 3, lineSkill: 0.7 + rr() * 0.3,
-      noise: 0, noiseT: 0, itemT: 0, driftTier: Math.min(3, D.drift + (rr() < 0.3 ? 1 : 0)), mul: 1, bad: 0, cutPlan: [], cutTake: [],
-    };
-  }
+  if (!human) k.ai = makeAI(R);
   return k;
+}
+// 電腦駕駛參數（玩家衝線後也會交給它開，所以另外寫成函式）
+function makeAI(R, skill) {
+  const D = R.diff, rr = R.rand;
+  return {
+    skill: skill != null ? skill : lerp(D.ai[0], D.ai[1], rr()), lane: (rr() - 0.5) * 3, lineSkill: 0.7 + rr() * 0.3,
+    noise: 0, noiseT: 0, itemT: 0, driftTier: Math.min(3, D.drift + (rr() < 0.3 ? 1 : 0)), mul: 1, bad: 0, cutPlan: [], cutTake: [],
+  };
 }
 function stats(k) { return k.st; }
 
@@ -321,7 +325,12 @@ function hit(R, k, kind) {
   k.hitCD = 1.2;
   k.drift = 0; k.charge = 0; k.tier = 0; k.boost = 0;
   if (kind === 'cloud') { k.dizzy = 1.8; k.sp *= 0.6; }
-  else { k.spin = kind === 'paw' ? 0.6 : 1.1; k.sp *= 0.35; }
+  else {
+    k.spin = k.spin0 = kind === 'paw' ? 0.6 : 1.1; k.sp *= 0.35;
+    // 轉完要剛好面向賽道前方（以前停下來的方向是隨機的，有時候車頭朝後要掉頭）
+    const B = k.br >= 0 ? R.T.cuts[k.br] : null;
+    k.spinHd = B ? Math.atan2(B.tz[k.bi], B.tx[k.bi]) : Math.atan2(R.T.tz[k.si], R.T.tx[k.si]);
+  }
   const lost = Math.min(k.coins, 3); k.coins -= lost;
   R.events.push({ type: 'hit', k: k.id, kind, lost });
   return true;
@@ -354,6 +363,7 @@ function useItem(R, k) {
 
 // ───────────────────────── 電腦 AI ─────────────────────────
 function aiInput(R, k, dt) {
+  if (!k.ai) k.ai = makeAI(R, 0.9);   // 保險：沒有參數就補上，不要讓整個遊戲停住
   const T = R.T, a = k.ai, N = T.N, inp = k.input;
   const la = Math.round(5 + Math.max(k.sp, 6) * 0.42);
   const j = (k.si + la) % N;
@@ -492,10 +502,9 @@ function stepKart(R, k, dt) {
     if (nt > k.tier) { k.tier = nt; R.events.push({ type: 'tier', k: k.id, tier: nt }); }
   } else w = steer * 1.55 * st.hdl;
   k.hd = wrapA(k.hd - w * sf * dt);
-  if (k.spin > 0) k.hd = wrapA(k.hd + dt * 11);
-  const grip = k.drift ? 5.2 : k.spin > 0 ? 2 : (k.offroad ? 9 : 14);
+  if (k.spin > 0) k.hd = wrapA(k.spinHd + TAU * (k.spin0 > 0.8 ? 2 : 1) * (1 - k.spin / k.spin0));   // 轉 1～2 整圈
+  const grip = k.drift ? 5.2 : k.spin > 0 ? 0 : (k.offroad ? 9 : 14);   // 打轉時行進方向不變
   k.mv = wrapA(k.mv + wrapA(k.hd - k.mv) * Math.min(1, grip * dt));
-  if (k.spin > 0) k.mv = wrapA(k.mv - dt * 0);   // 打轉時行進方向不變
 
   // 位置
   k.x += Math.cos(k.mv) * k.sp * dt; k.z += Math.sin(k.mv) * k.sp * dt;
@@ -532,7 +541,7 @@ function stepKart(R, k, dt) {
     k.lap++;
     if (k.lap >= 2) { const lt = R.t - k.lapStart; k.lapTimes.push(lt); R.events.push({ type: 'lap', k: k.id, lap: k.lap, time: lt }); }
     k.lapStart = R.t;
-    if (k.lap > R.laps && !k.finished) { k.finished = true; k.finishT = R.t; R.events.push({ type: 'finish', k: k.id, time: R.t }); if (k.human) k.auto = true; }
+    if (k.lap > R.laps && !k.finished) { k.finished = true; k.finishT = R.t; R.events.push({ type: 'finish', k: k.id, time: R.t }); if (k.human) { k.auto = true; if (!k.ai) k.ai = makeAI(R, 0.9); } }
   } else if (k.prevS < T.L * 0.25 && k.s > T.L * 0.75) k.lap--;
   k.prevS = k.s;
   k.prog = (k.lap - 1) * T.L + k.s;
@@ -559,10 +568,11 @@ function stepRace(R, dt) {
   if (R.t < 0) return;
   // 卡丁車互撞
   const K = R.karts;
+  if (!R.touch) R.touch = new Map();
   for (let i = 0; i < K.length; i++) for (let j = i + 1; j < K.length; j++) {
     const a = K[i], b = K[j];
     const dx = b.x - a.x, dz = b.z - a.z, dd = dx * dx + dz * dz;
-    const ra = a.shrink > 0 ? 0.7 : 1.05, rb = b.shrink > 0 ? 0.7 : 1.05, r = ra + rb;
+    const ra = a.shrink > 0 ? 0.55 : KART_R, rb = b.shrink > 0 ? 0.55 : KART_R, r = ra + rb;
     if (dd < r * r && dd > 1e-6 && Math.abs(a.y - b.y) < 1.8) {
       const dist = Math.sqrt(dd), ov = r - dist, nx = dx / dist, nz = dz / dist;
       const wa = stats(a).wt * (a.shrink > 0 ? 0.4 : 1) * (a.shield > 0 ? 1.5 : 1), wb = stats(b).wt * (b.shrink > 0 ? 0.4 : 1) * (b.shield > 0 ? 1.5 : 1);
@@ -571,7 +581,18 @@ function stepRace(R, dt) {
       // 被縮小的車會被大車壓扁
       if (a.shrink > 0 && b.shrink <= 0) hit(R, a, 'squash'); else if (b.shrink > 0 && a.shrink <= 0) hit(R, b, 'squash');
       const rel = (Math.cos(b.mv) * b.sp - Math.cos(a.mv) * a.sp) * nx + (Math.sin(b.mv) * b.sp - Math.sin(a.mv) * a.sp) * nz;
-      if (rel < -1) { a.sp *= 1 - 0.06 * fa; b.sp *= 1 - 0.06 * fb; if (!a.bumpCD || a.bumpCD < R.t) { R.events.push({ type: 'bump', k: a.id, o: b.id }); a.bumpCD = R.t + 0.5; } }
+      // 剛撞上的那一下才掉速（以前貼著前車每一格都掉，會一直黏在後面）
+      const key = i * 64 + j, fresh = R.touch.get(key) !== R.frame - 1; R.touch.set(key, R.frame);
+      if (rel < -1 && fresh) { a.sp *= 1 - 0.1 * fa; b.sp *= 1 - 0.1 * fb; if (!a.bumpCD || a.bumpCD < R.t) { R.events.push({ type: 'bump', k: a.id, o: b.id }); a.bumpCD = R.t + 0.5; } }
+      // 追撞時，後車往旁邊滑開，比較容易超過去
+      const si = a.si, lon = dx * T.tx[si] + dz * T.tz[si], lat = dx * T.nx[si] + dz * T.nz[si];
+      if (Math.abs(lon) > Math.abs(lat) * 0.6) {
+        const back = lon > 0 ? a : b, front = back === a ? b : a;
+        let side = back === a ? -Math.sign(lat) : Math.sign(lat);           // 往遠離前車的那一側
+        if (Math.abs(lat) < 0.25) side = back.d > 0 ? -1 : 1;              // 正後方：往賽道中間閃
+        const sx = T.nx[si] * side, sz = T.nz[si] * side;
+        back.x += sx * SLIDE * dt; back.z += sz * SLIDE * dt; front.x -= sx * SLIDE * 0.35 * dt; front.z -= sz * SLIDE * 0.35 * dt;
+      }
       relocate(T, a); relocate(T, b);
     }
   }

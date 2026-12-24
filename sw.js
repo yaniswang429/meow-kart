@@ -1,6 +1,6 @@
 // 離線快取：有網路時抓最新版（順便更新快取），沒網路或太慢時用快取
 // 只處理本站檔案；排行榜（Firebase）不經過快取
-const CACHE = 'meow-kart-v2';
+const CACHE = 'meow-kart-v3';
 const FILES = ['./', 'index.html', 'core.js', 'tracks.js', 'render.js', 'game.js', 'board.js', 'vendor/three.min.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 const TIMEOUT = 3000; // 網路超過 3 秒沒回應就先用快取

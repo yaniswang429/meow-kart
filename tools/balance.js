@@ -13,7 +13,7 @@ for (const diff of ['easy', 'normal', 'hard']) {
         const chars = C.CHARS.map(c => c.id);
         const R = C.createRace({ track: T, chars, human: 0, humanSlot: 7, diff, seed: 500 + r * 31 + n * 7, countdown: 0.01 });
         const H = R.karts[0];
-        H.auto = true; H.ai = { skill: 1, noiseAmp: pl.noise, lane: 0, lineSkill: pl.line, noise: 0, noiseT: 0, itemT: 0, driftTier: pl.tier, mul: 1, bad: 0 };
+        H.auto = true; H.ai = { skill: 1, noiseAmp: pl.noise, lane: 0, lineSkill: pl.line, noise: 0, noiseT: 0, itemT: 0, driftTier: pl.tier, mul: 1, bad: 0, cutPlan: [], cutTake: [] };
         while (R.t < 400 && !(R.phase === 'done')) { C.stepRace(R, 1 / 60); R.events.length = 0; }
         const res = C.results(R); pos.push(res.find(x => x.human).pos + 1); n++;
       }
