@@ -137,14 +137,15 @@
   table.res td.p { width: 36px; font-size: 20px; font-weight: 900; color: #c2367e; text-align: center; }
   table.res td.pts { text-align: right; color: #2f9e44; font-weight: 900; }
   table.res tr.me { background: #fff3bf; }
-  #resBtns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  #resBtns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; position: sticky; bottom: -18px; padding: 10px 0 8px; background: linear-gradient(rgba(255,255,255,0), #fff 28%); }
   .ttBox .big { font-size: 54px; font-weight: 900; color: #c2367e; } .ttBox div { font-size: 18px; margin: 3px; } .ttBox .prev { margin-top: 10px; color: #7a5a80; }
   .trophy { font-size: 90px; line-height: 1.1; animation: pop .6s ease-out; } .trophyTxt { font-size: 24px; font-weight: 900; color: #c2367e; margin-bottom: 10px; }
   .help { text-align: left; font-size: 15.5px; line-height: 1.65; }
   .help h3 { margin: 10px 0 4px; color: #c2367e; }
+  .helpClose { position: sticky; bottom: -16px; text-align: center; margin: 14px -4px -4px; padding: 10px 0 6px; background: linear-gradient(rgba(255,255,255,0), #fff 30%); }
   .help kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: #f1e3ee; border: 1px solid #d9c2d4; font-family: inherit; font-weight: 900; }
   #rot { display: none; position: fixed; left: 0; right: 0; bottom: 12px; text-align: center; font-size: 15px; font-weight: 900; text-shadow: 0 2px 4px #000; pointer-events: none; z-index: 20; }
-  @media (orientation: portrait) and (pointer: coarse) { #rot { display: block; } }
+  @media (orientation: portrait) and (pointer: coarse) { body[data-scene=title] #rot { display: block; } }
 
   /* 第二階段：小魚乾、鏡像、車庫、排行榜 */
   .fishTag { font-weight: 900; font-size: 18px; padding: 5px 16px; border-radius: 999px; background: rgba(255, 255, 255, .9); color: #c2367e; box-shadow: 0 3px 0 rgba(160, 40, 100, .35); }
@@ -212,9 +213,45 @@
     .part { flex: none; width: 92px; padding: 5px 4px; } .part .ic { font-size: 21px; } .part b { font-size: 13px; }
     #gInfo { padding: 10px 12px; } #gInfo h3 { font-size: 19px; } #gInfo p { font-size: 12.5px; margin-bottom: 4px; }
     #gInfo .stat { margin: 2px 0; font-size: 12px; } #gInfo .btn { font-size: 17px; padding: 8px 18px; } .gAct { margin-top: 6px; }
+    #results .panel { padding: 10px 16px; } #resTitle { font-size: 21px; margin-bottom: 4px; } table.res { font-size: 15px; } table.res td { padding: 2px 8px; } #resBtns .btn { font-size: 16px; padding: 8px 16px; }
     #bList { padding: 8px 12px; } .bHead { font-size: 17px; } #bList table.res { font-size: 15px; } #bList table.res td { padding: 3px 6px; }
   }
-  @media (max-width: 700px) and (orientation: portrait) { #trackList { grid-template-columns: repeat(2, minmax(0, 1fr)); } #chars { grid-template-columns: 1fr; } #charList { grid-template-columns: repeat(2, 1fr); } }
+  /* 手機直放：比賽畫面、車庫、選車手都重新排過 */
+  @media (orientation: portrait) and (max-width: 760px) {
+    #trackList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* 比賽 HUD */
+    #hudRank b { font-size: 50px; } #hudRank small { font-size: 22px; }
+    .hudLine { font-size: 15px; } #hudTrack { font-size: 12px; max-width: 46vw; }
+    #mini { width: 104px; height: 104px; } #hudTime { font-size: 18px; }
+    #hudItem { width: 60px; height: 60px; font-size: 36px; border-radius: 16px; }
+    html.touch #pauseBtn, #pauseBtn { top: calc(max(10px, var(--sat)) + 140px) !important; }
+    #tL, #tR { width: 80px; height: 80px; bottom: max(16px, var(--sab)); font-size: 32px; }
+    #tL { left: max(12px, var(--sal)); } #tR { left: calc(max(12px, var(--sal)) + 90px); }
+    #tDrift { width: 96px; height: 96px; right: max(12px, var(--sar)); bottom: max(16px, var(--sab)); }
+    #tItem { width: 74px; height: 74px; right: calc(max(12px, var(--sar)) + 11px); bottom: calc(max(16px, var(--sab)) + 108px); }
+    #tBrake { width: 58px; height: 58px; right: auto; left: calc(max(12px, var(--sal)) + 101px); bottom: calc(max(16px, var(--sab)) + 94px); }
+    html.touch #hud .bc, #hud .bc { bottom: calc(max(16px, var(--sab)) + 196px); }
+    #startHint { bottom: calc(max(16px, var(--sab)) + 240px); font-size: 15px; padding: 0 16px; }
+    #bigMsg { top: 26%; } #subMsg { top: calc(26% + min(96px, 16vw)); }
+    /* 選車手 */
+    #chars { grid-template-columns: 1fr; grid-template-rows: 1fr auto; gap: 8px; }
+    #charList { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .char { padding: 7px 8px; font-size: 15px; gap: 4px; } .char .dot { width: 14px; height: 14px; margin-right: 2px; }
+    #charInfo { padding: 10px 14px; } #charInfo h3 { font-size: 20px; } #charInfo p { font-size: 13px; margin-bottom: 4px; } #charInfo .stat { margin: 2px 0; }
+    #chars .navRow .btn { font-size: 17px; padding: 10px 16px; } #chars .navRow .btn.big { min-width: 0; }
+    /* 車庫 */
+    #garage { display: flex; flex-direction: column; gap: 8px; }
+    #garage .left { flex: 1; }
+    .gTop { flex-wrap: nowrap; gap: 8px; } #garage h2 { font-size: 20px; white-space: nowrap; }
+    .gTop .fishTag { font-size: 14px; padding: 4px 10px; white-space: nowrap; }
+    #gTabs { flex-wrap: nowrap; } .gtab { font-size: 13px; padding: 6px 9px; }
+    #gList { display: flex; overflow-x: auto; overflow-y: hidden; max-height: none; touch-action: pan-x; }
+    .part { flex: none; width: 88px; padding: 5px 4px; } .part .ic { font-size: 21px; } .part b { font-size: 13px; }
+    #gInfo { align-self: stretch; padding: 10px 14px; } #gInfo h3 { font-size: 19px; } #gInfo p { font-size: 13px; margin-bottom: 4px; }
+    #gInfo .stat { margin: 2px 0; font-size: 12.5px; } #gInfo .btn { font-size: 17px; padding: 8px 18px; } .gAct { margin-top: 6px; }
+    /* 說明 */
+    .overlay .panel { padding: 16px 16px; }
+  }
 </style>
 </head>
 <body>
@@ -317,7 +354,7 @@
     <kbd>←</kbd> <kbd>→</kbd> 轉彎（也可以用 <kbd>A</kbd> <kbd>D</kbd>）・車子會自動踩油門<br>
     <kbd>空白鍵</kbd> 或 <kbd>Shift</kbd> 按住甩尾・<kbd>X</kbd> 或 <kbd>Z</kbd> 使用道具・<kbd>↓</kbd> 煞車 / 倒車・<kbd>P</kbd> 暫停
     <h3>📱 手機</h3>
-    左下 ◀ ▶ 轉彎；右下「甩尾」按住、「道具」點一下、「煞車」在上面。建議把手機橫過來玩。
+    左下 ◀ ▶ 轉彎；右下「甩尾」按住、「道具」點一下、小顆的「煞車」可以倒車。直放、橫放都可以玩，橫放畫面比較大。
     <h3>🔥 甩尾加速</h3>
     轉彎時按住甩尾，火花會從 <b style="color:#3d9bff">藍色</b> → <b style="color:#ff8a1e">橘色</b> → <b style="color:#b54dff">紫色</b>，放開就會加速，顏色越後面加速越久。<br>
     倒數到「1」時按住甩尾鍵，起跑會衝刺！太早按會熄火喔。
@@ -337,7 +374,7 @@
     拿到任一大獎賽冠軍就解鎖，賽道會左右相反。
     <h3>🌐 線上排行榜</h3>
     計時賽跑完可以上傳成績，每條賽道顯示前 50 名，還能下載別人的幽靈車一起跑。
-    <div style="text-align:center;margin-top:14px"><button class="btn" data-a="closeHelp">知道了！</button></div>
+    <div class="helpClose"><button class="btn" data-a="closeHelp">知道了！</button></div>
   </div>
 </div>
 <div id="nameDlg" class="overlay hidden">
@@ -349,7 +386,7 @@
     <div class="navRow" style="justify-content:center"><button class="btn gray" data-a="nameCancel">取消</button><button class="btn green" data-a="nameOk">上傳</button></div>
   </div>
 </div>
-<div id="rot">📱 把手機橫過來玩，畫面會更大</div>
+<div id="rot">📱 直放、橫放都可以玩；橫放畫面比較大</div>
 
 <script src="core.js"></script>
 <script src="tracks.js"></script>

@@ -1583,6 +1583,7 @@ export class KartRenderer {
   resize() {
     const c = this.r.domElement, w = c.clientWidth || window.innerWidth, h = c.clientHeight || window.innerHeight;
     this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
+    if (this.mode === 'show' && this.show) this.showCam();   // 手機轉向時，展示台鏡頭跟著換
   }
   clear() {
     this.scene.traverse(o => { if (o.geometry && !Object.values(G).includes(o.geometry) && o.geometry !== wheelGeo && o.geometry !== hubGeo && o.geometry !== fishGeo) o.geometry.dispose(); });
@@ -1591,6 +1592,7 @@ export class KartRenderer {
   // 比賽場景
   setTrack(def, T) {
     this.clear();
+    this.mode = 'track';
     const look = def.look, S = this.scene, B = bounds(T);
     this.look = look; this.T = T; this.B = B;
     // 天空（漸層球）
@@ -1792,9 +1794,10 @@ export class KartRenderer {
       px = k.x - Math.cos(a) * dist; pz = k.z - Math.sin(a) * dist; py = y + h;
       tx = k.x + fx * 2; ty = y + 1.2; tz = k.z + fz * 2;
     } else {
-      const back = 6.4 + Math.min(1.4, k.sp / 30), up = 2.6;
+      const P = this.cam.aspect < 0.9 ? 1 : 0;   // 手機直放：畫面窄，鏡頭拉遠拉高，才看得到前面的彎
+      const back = (6.4 + Math.min(1.4, k.sp / 30)) * (1 + 0.3 * P), up = 2.6 + 1.1 * P;
       px = k.x - fx * back; pz = k.z - fz * back; py = y + up + (k.air > 0 ? k.air * 0.3 : 0);
-      tx = k.x + fx * 4; ty = y + 1.15; tz = k.z + fz * 4;
+      tx = k.x + fx * (4 + 3 * P); ty = y + 1.15; tz = k.z + fz * (4 + 3 * P);
     }
     if (!this.camInit || R.t < 0) { this.cam.position.set(px, py, pz); this.camInit = true; }
     else { const a = 1 - Math.exp(-dt * 10); this.cam.position.x += (px - this.cam.position.x) * a; this.cam.position.z += (pz - this.cam.position.z) * a; this.cam.position.y += (py - this.cam.position.y) * (1 - Math.exp(-dt * 6)); }
@@ -1802,7 +1805,7 @@ export class KartRenderer {
     if (this.cam.position.y < y + 0.8) this.cam.position.y = y + 0.8;
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); const s = this.shake * 0.5; this.cam.position.x += (Math.random() - 0.5) * s; this.cam.position.y += (Math.random() - 0.5) * s; }
     this.cam.lookAt(tx, ty, tz);
-    const fov = 62 + (k.boost > 0 ? 9 : 0) + Math.min(4, k.sp / 10);
+    const fov = (this.cam.aspect < 0.9 ? 76 : 62) + (k.boost > 0 ? 9 : 0) + Math.min(4, k.sp / 10);
     this.cam.fov += (fov - this.cam.fov) * Math.min(1, dt * 4); this.cam.updateProjectionMatrix();
     if (this.sky) this.sky.position.set(this.cam.position.x, 0, this.cam.position.z);
     if (this.sun && Q.high) { this.sun.target.position.set(k.x + fx * 15, k.y, k.z + fz * 15); this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 120); }
@@ -1821,11 +1824,16 @@ export class KartRenderer {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(3.3, 0.08, 8, 48), basic('#ff5fa2')); ring.rotation.x = Math.PI / 2; S.add(ring);
     this.show = buildKart(charId, build); S.add(this.show);
     this.show.rotation.y = rot;
-    // wide：車庫畫面，下面有零件列表，車子要小一點、放高一點
-    if (wide) { this.cam.position.set(6.1, 3.5, 6.1); this.cam.lookAt(0, -0.25, 0); }
+    this.showWide = !!wide; this.mode = 'show';
+    this.showCam();
+  }
+  // wide：車庫畫面，下面有零件列表，車子要小一點、放高一點；直放時再拉遠，車子放在畫面中上方
+  showCam() {
+    const P = this.cam.aspect < 0.9, w = this.showWide;
+    if (P) { const d = w ? 12.5 : 12; this.cam.position.set(d * 0.7, d * 0.42, d * 0.7); this.cam.lookAt(0, w ? -1.3 : -1.1, 0); }
+    else if (w) { this.cam.position.set(6.1, 3.5, 6.1); this.cam.lookAt(0, -0.25, 0); }
     else { this.cam.position.set(4.6, 2.6, 4.6); this.cam.lookAt(0, 1.0, 0); }
-    this.cam.fov = 42; this.cam.updateProjectionMatrix();
-    this.mode = 'show';
+    this.cam.fov = P ? 50 : 42; this.cam.updateProjectionMatrix();
   }
   renderShowcase(dt) {
     this.clock += dt;
