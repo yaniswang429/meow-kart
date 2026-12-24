@@ -1653,13 +1653,31 @@ export class KartRenderer {
     this.camInit = false;
     this.ghost = null;
   }
+  // 多人連線：別的玩家頭上顯示暱稱
+  setTags(tags) {
+    (this.karts || []).forEach((m, i) => {
+      const u = m.userData, t = tags && tags[i];
+      if (u.tag) { m.remove(u.tag); u.tag.material.map.dispose(); u.tag.material.dispose(); u.tag = null; }
+      if (!t) return;
+      const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const g = cv.getContext('2d');
+      g.font = '900 34px "Noto Sans TC", "Microsoft JhengHei", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const w = Math.min(250, g.measureText(t.text).width + 34);
+      g.fillStyle = 'rgba(40,10,50,.72)'; g.beginPath(); g.roundRect(128 - w / 2, 6, w, 52, 26); g.fill();
+      g.lineWidth = 4; g.strokeStyle = t.color || '#fff'; g.stroke();
+      g.fillStyle = '#fff'; g.fillText(t.text, 128, 33, 230);
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, fog: false }));
+      sp.scale.set(4.4, 1.1, 1); sp.position.set(0, 3.6, 0); sp.renderOrder = 10;
+      m.add(sp); u.tag = sp;
+    });
+  }
   setGhost(charId, build) { if (this.ghost) this.scene.remove(this.ghost); this.ghost = buildKart(charId, build); this.ghost.scale.setScalar(KART_SCALE); this.ghost.traverse(o => { if (o.material && o.material !== outlineMat) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.38; o.material.depthWrite = false; } if (o.material === outlineMat) o.visible = false; }); this.scene.add(this.ghost); }
   moveGhost(g) { if (!this.ghost) return; if (!g) { this.ghost.visible = false; return; } this.ghost.visible = true; this.ghost.position.set(g[0], g[1], g[2]); this.ghost.rotation.y = -g[3]; }
 
   // 每一格：同步位置、特效、鏡頭
   update(dt, focusId) {
     const R = this.R, T = this.T; if (!R) return;
-    this.clock += dt;
+    this.clock += dt; this.focus = focusId == null ? 0 : focusId;
     for (const e of R.events) this.onEvent(e);
     // 卡丁車
     R.karts.forEach((k, i) => {
@@ -1759,12 +1777,14 @@ export class KartRenderer {
     if (W.yarns) W.yarns.forEach((y, n) => { y.rotation.y += dt * 0.1 * (n % 2 ? 1 : -1); });
     if (W.anim) for (const f of W.anim) f(dt, this.clock);
     this.updateCamera(dt, focusId);
+    // 名牌：近的時候不要太大、遠的時候慢慢變小（畫面上大約固定大小）
+    for (const m of this.karts) { const tg = m.userData.tag; if (!tg) continue; const h = Math.min(1.9, Math.max(0.3, this.cam.position.distanceTo(m.position) * 0.042)) / (m.scale.x || 1); tg.scale.set(h * 4, h, 1); tg.position.y = 2.6 + h * 0.9; }
     this.r.render(this.scene, this.cam);
   }
   onEvent(e) {
     const R = this.R, k = e.k != null ? R.karts[e.k] : null;
-    if (e.type === 'wall' && k && k.human) this.shake = Math.max(this.shake, 0.25 * e.power + 0.1);
-    if (e.type === 'hit' && k) { for (let n = 0; n < 24; n++) this.sparks.emit(k.x, k.y + 1, k.z, (Math.random() - 0.5) * 10, Math.random() * 7, (Math.random() - 0.5) * 10, e.kind === 'cloud' ? '#7dff8a' : '#ffe066', 0.6, 14); if (k.human) this.shake = 0.4; }
+    if (e.type === 'wall' && k && k.id === this.focus) this.shake = Math.max(this.shake, 0.25 * e.power + 0.1);
+    if (e.type === 'hit' && k) { for (let n = 0; n < 24; n++) this.sparks.emit(k.x, k.y + 1, k.z, (Math.random() - 0.5) * 10, Math.random() * 7, (Math.random() - 0.5) * 10, e.kind === 'cloud' ? '#7dff8a' : '#ffe066', 0.6, 14); if (k.id === this.focus) this.shake = 0.4; }
     if (e.type === 'box') for (let n = 0; n < 18; n++) this.sparks.emit(e.x, e.y + 1.3, e.z, (Math.random() - 0.5) * 8, Math.random() * 6, (Math.random() - 0.5) * 8, ['#ff8fd1', '#ffd166', '#6ad1ff'][n % 3], 0.5, 10);
     if (e.type === 'coin' && k) for (let n = 0; n < 8; n++) this.sparks.emit(k.x, k.y + 1.2, k.z, (Math.random() - 0.5) * 4, 3 + Math.random() * 3, (Math.random() - 0.5) * 4, '#ffd166', 0.4, 10);
     if (e.type === 'pop') for (let n = 0; n < 20; n++) this.dust.emit(e.x, e.y + 1, e.z, (Math.random() - 0.5) * 6, Math.random() * 4, (Math.random() - 0.5) * 6, e.item === 'catnip' ? '#8cf09a' : '#ff8fd1', 0.7, 3);
@@ -1772,7 +1792,7 @@ export class KartRenderer {
     if (e.type === 'land' && k) for (let n = 0; n < 10; n++) this.dust.emit(k.x, k.y + 0.3, k.z, (Math.random() - 0.5) * 5, 1, (Math.random() - 0.5) * 5, '#ffffff', 0.6, 0);
     if (e.type === 'use' && e.item === 'rocket' && k) this.karts[k.id].userData.rocketT = 1.8;
     if (e.type === 'paw') {
-      for (const o of R.karts) if (o.shrink > 4.3) {
+      for (const o of R.karts) if (e.ids ? e.ids.includes(o.id) : o.shrink > 4.3) {
         const pm = new THREE.Mesh(new THREE.PlaneGeometry(7, 7).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: pawTex(), color: '#ffe066', transparent: true, opacity: 1, depthWrite: false, fog: false, side: THREE.DoubleSide }));
         pm.position.set(o.x, o.y + 30, o.z); this.fx.add(pm); this.bolts.push({ m: pm, t: 0.9, paw: o });
         const pts = []; let x = o.x, z = o.z; for (let y = 40; y >= o.y; y -= 4) { pts.push(new THREE.Vector3(x + (Math.random() - 0.5) * 2, y, z + (Math.random() - 0.5) * 2)); }

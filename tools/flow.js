@@ -67,7 +67,7 @@ const ok = (c, msg) => { console.log((c ? '✔ ' : '✘ ') + msg); if (!c) fails
       ok(await p.evaluate(() => MK.App.cupPts.map(c => c.pts).join(',')) === before, '重來後積分沒有重複加');
     }
     const f = await finish();
-    await sleep(900);
+    await p.waitForFunction(() => MK.App.scene === 'results', { timeout: 10000 }).catch(() => {}); await sleep(300);
     ok(f.phase === 'done' && await scene() === 'results', `第 ${i + 1} 場跑完（${f.t.toFixed(1)}s，第 ${f.rank} 名）→ 結果畫面`);
     if (i === 0) await p.screenshot({ path: path.join(outDir, 'cup-result1.png') });
     if (i < 3) await click('#resBtns [data-a=cupNext]'); else await click('#resBtns [data-a=cupEnd]');

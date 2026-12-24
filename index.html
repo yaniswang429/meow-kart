@@ -195,6 +195,44 @@
   .bBot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
   #bMsg { font-weight: 900; text-shadow: 0 2px 4px #000; }
 
+  /* 第三階段：多人連線大廳 */
+  #lobby { display: flex; align-items: center; justify-content: center; background: rgba(20, 5, 30, .45); }
+  #lbBox { width: min(700px, 96vw); max-height: 100%; overflow-y: auto; padding: 16px 20px; touch-action: pan-y; }
+  .lbHead { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .lbHead h2 { margin: 0; color: var(--pink-d); font-size: 26px; }
+  #lbEntry { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .lbRow { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; font-weight: 900; }
+  .lbIn { font: inherit; font-size: 20px; font-weight: 900; padding: 9px 14px; border-radius: 14px; border: 3px solid #ff9cc8; text-align: center; color: var(--ink); outline: none; width: min(260px, 60vw); }
+  .lbIn:focus { border-color: var(--pink); box-shadow: 0 0 0 4px rgba(255, 95, 162, .3); }
+  #lbCode.lbIn { width: 150px; letter-spacing: 6px; }
+  .lbOr { font-weight: 700; color: #7a5a80; }
+  .lbNote { margin: 0; font-size: 14px; color: #7a5a80; text-align: center; line-height: 1.5; }
+  .lbMsg { min-height: 1.3em; margin-top: 8px; text-align: center; font-weight: 900; color: #2f6fc4; word-break: break-all; }
+  .lbMsg:empty { min-height: 0; margin: 0; }
+  .lbCodeRow { display: flex; align-items: center; justify-content: center; gap: 12px; font-weight: 900; font-size: 18px; }
+  #lbCodeShow { font-size: 40px; letter-spacing: 8px; color: #c2367e; }
+  #lbPlayers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+  .lbP { display: flex; align-items: center; gap: 4px; padding: 7px 10px; border-radius: 14px; background: #fff3f9; border: 2px solid #ffd0e6; font-size: 16px; min-width: 0; }
+  .lbPn { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+  .lbP b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lbP small { color: #7a5a80; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lbP i { font-style: normal; font-weight: 900; color: #e8590c; margin-left: 4px; }
+  .lbP.me { background: #fff3bf; border-color: #ffd43b; }
+  .lbP.empty { grid-column: 1 / -1; justify-content: center; color: #9a8aa0; background: #f7f3f9; border-style: dashed; font-size: 14px; }
+  .lbSub { font-weight: 900; color: #c2367e; margin: 8px 0 4px; }
+  .lbChips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .lbChips > span { font-weight: 900; font-size: 14px; }
+  .lbChips .chip { border-color: #ffd0e6; padding: 6px 10px; }
+  .lbChips .chip .dot { width: 13px; height: 13px; margin-right: 3px; }
+  #lbSel { font: inherit; font-weight: 900; font-size: 16px; padding: 7px 10px; border-radius: 12px; border: 3px solid #ff9cc8; margin: 6px 0; width: 100%; color: var(--ink); background: #fff; }
+  .lbInfo { padding: 10px 12px; border-radius: 14px; background: #f3f0ff; font-weight: 900; }
+  .lbInfo small { display: block; margin-top: 4px; color: #7a5a80; }
+  #lbStart { display: block; margin: 12px auto 0; }
+  #lbStart:disabled { filter: grayscale(.7); opacity: .7; }
+  .lbWait { width: 100%; font-weight: 900; color: #7a5a80; }
+  #hudNet { color: #ffe066; }
+  #hudNet:empty { display: none; }
+
   /* 小螢幕（手機橫放） */
   @media (max-height: 460px) {
     .logo .l1 { font-size: 54px; } .logo .l2 { font-size: 38px; } #title { gap: 8px; }
@@ -215,6 +253,11 @@
     #gInfo .stat { margin: 2px 0; font-size: 12px; } #gInfo .btn { font-size: 17px; padding: 8px 18px; } .gAct { margin-top: 6px; }
     #results .panel { padding: 10px 16px; } #resTitle { font-size: 21px; margin-bottom: 4px; } table.res { font-size: 15px; } table.res td { padding: 2px 8px; } #resBtns .btn { font-size: 16px; padding: 8px 16px; }
     #bList { padding: 8px 12px; } .bHead { font-size: 17px; } #bList table.res { font-size: 15px; } #bList table.res td { padding: 3px 6px; }
+    #lbBox { padding: 8px 14px; } .lbHead { margin-bottom: 4px; } .lbHead h2 { font-size: 21px; }
+    #lbEntry { gap: 6px; } #lbEntry .btn.big { font-size: 19px; padding: 9px 22px; min-width: 0; } .lbIn { font-size: 17px; padding: 6px 12px; }
+    #lbRoom:not(.hidden) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 14px; align-items: start; }
+    #lbCodeShow { font-size: 30px; } .lbP { padding: 4px 8px; font-size: 14px; } #lbPlayers { margin: 4px 0; }
+    .lbSub { margin: 4px 0 2px; } #lbStart { margin-top: 8px; font-size: 20px; padding: 10px 24px; min-width: 0; } #lbSel { margin: 4px 0; padding: 5px 8px; }
   }
   /* 手機直放：比賽畫面、車庫、選車手都重新排過 */
   @media (orientation: portrait) and (max-width: 760px) {
@@ -265,6 +308,7 @@
     <button class="btn blue" data-a="tt">⏱️ 計時賽</button>
     <button class="btn green" data-a="garage">🔧 車庫</button>
     <button class="btn blue" data-a="board">🌐 排行榜</button>
+    <button class="btn" data-a="lbGo">👥 多人連線</button>
   </div>
   <div class="fishTag">🐟 小魚乾 0</div>
   <div class="toggles">
@@ -313,12 +357,39 @@
   <div class="bBot"><button id="bTop" class="btn" data-a="vs" data-i="0">👻 跟第一名比賽</button><span id="bMsg"></span></div>
 </div>
 
+<div id="lobby" class="screen hidden">
+  <div id="lbBox" class="panel">
+    <div class="lbHead"><button class="btn gray small" data-a="lbExit">◀ 返回</button><h2>👥 多人連線</h2></div>
+    <div id="lbEntry">
+      <div class="lbRow"><span>暱稱</span><input id="lbName" class="lbIn" maxlength="10" autocomplete="off" placeholder="例如：橘貓車神"></div>
+      <button class="btn big" data-a="lbCreate">🏠 建立房間</button>
+      <div class="lbOr">或是輸入朋友給你的房號</div>
+      <div class="lbRow"><input id="lbCode" class="lbIn" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="0000"><button class="btn blue" data-a="lbJoin">加入</button></div>
+      <p class="lbNote">最多 4 人一起比賽，空位由電腦補滿 8 台。<br>每支手機都要連上網路；角色和車庫改裝會一起帶進去。</p>
+    </div>
+    <div id="lbRoom" class="hidden">
+      <div class="lbL">
+        <div class="lbCodeRow"><span>房號</span><b id="lbCodeShow"></b><button class="btn green small" data-a="lbShare">📤 邀請朋友</button></div>
+        <div id="lbPlayers"></div>
+        <div class="lbSub">我的車手</div>
+        <div id="lbChars" class="lbChips"></div>
+      </div>
+      <div class="lbR">
+        <div id="lbSet"></div>
+        <button id="lbStart" class="btn big" data-a="lbStart">🏁 開始比賽</button>
+      </div>
+    </div>
+    <div id="lbMsg" class="lbMsg"></div>
+  </div>
+</div>
+
 <div id="hud" class="screen hidden">
   <div class="tl">
     <div id="hudRank"></div>
     <div class="hudLine" id="hudLap">圈數 1/3</div>
     <div class="hudLine" id="hudCoins">🐟 × 0</div>
     <div class="hudLine" id="hudTrack"></div>
+    <div class="hudLine" id="hudNet"></div>
   </div>
   <div class="tc"><div id="hudItem"></div></div>
   <div class="tr">
@@ -374,6 +445,8 @@
     拿到任一大獎賽冠軍就解鎖，賽道會左右相反。
     <h3>🌐 線上排行榜</h3>
     計時賽跑完可以上傳成績，每條賽道顯示前 50 名，還能下載別人的幽靈車一起跑。
+    <h3>👥 多人連線</h3>
+    一個人按「建立房間」，把 4 位數房號（或「邀請朋友」連結）傳給朋友，朋友輸入房號加入。最多 4 人，空位由電腦補滿。房主選賽道後按「開始比賽」。比賽中有人斷線，會由電腦接手繼續跑；房主離開的話比賽就會結束。
     <div class="helpClose"><button class="btn" data-a="closeHelp">知道了！</button></div>
   </div>
 </div>

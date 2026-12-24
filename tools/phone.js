@@ -5,8 +5,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const [, , pptr, outDir, which] = process.argv;
 const puppeteer = require(pptr);
 const ROOT = path.resolve(__dirname, '..');
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const srv = http.createServer((req, res) => { const f = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]).slice(1) || 'index.html'); if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res); }).listen(8799);
+// 靜態檔案＋假 Firebase（多人連線大廳要用；不會碰到正式資料庫）
+const fb = require('./mockfb.js').start(8799, ROOT, {}), srv = fb;
+void http; void fs;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0; const ok = (c, m) => { console.log((c ? '✔ ' : '✘ ') + m); if (!c) fails++; };
 // 檢查：看得到的按鈕不能互相重疊、不能超出畫面
@@ -25,12 +26,19 @@ const layoutCheck = sel => `(() => {
     await p.setViewport({ width: W, height: H, isMobile: true, hasTouch: true, deviceScaleFactor: 2, isLandscape: W > H });
     await p.setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1');
     const errs = []; p.on('pageerror', e => errs.push(e.message));
-    await p.goto('http://localhost:8799/?nosw', { waitUntil: 'load' }); await p.waitForFunction(() => window.MK); await sleep(900);
+    await p.goto(`http://localhost:8799/?nosw&db=${encodeURIComponent('http://localhost:8799/fb')}`, { waitUntil: 'load' }); await p.waitForFunction(() => window.MK); await sleep(900);
     const shot = async (name, sel) => {
       await p.screenshot({ path: path.join(outDir, `${tag}-${name}.png`) });
       if (sel) { const bad = await p.evaluate(layoutCheck(sel)); ok(!bad.length, `${tag} ${name}：按鈕沒有重疊或超出畫面 ${bad.length ? JSON.stringify(bad.slice(0, 4)) : ''}`); }
     };
     await shot('title', '#title .btn');
+    // 多人連線大廳（輸入畫面 → 建立房間後的房主畫面）
+    await p.click('#title [data-a=lbGo]'); await sleep(400); await shot('lobby-entry', '#lobby .btn, #lobby .lbIn');
+    await p.type('#lbName', '測試喵'); await p.click('[data-a=lbCreate]');
+    await p.waitForFunction(() => /^\d{4}$/.test(document.querySelector('#lbCodeShow').textContent), { timeout: 10000 }).catch(() => {}); await sleep(500);
+    await shot('lobby-room', '#lobby .btn, #lobby .chip, #lbSel');
+    await p.click('#lbSet [data-m=cup]'); await sleep(300); await shot('lobby-cup', '#lobby .btn, #lobby .chip, #lbSel');
+    await p.click('[data-a=lbExit]'); await sleep(400);
     await p.evaluate(() => MK.goChars('cup')); await sleep(700); await shot('chars', '#chars .btn, #chars .char, #diffRow button');
     await p.evaluate(() => MK.goTracks()); await sleep(400); await shot('cups', '#tracks .btn, #tracks .cup');
     await p.evaluate(() => { MK.App.mode = 'race'; MK.goTracks(); }); await sleep(400); await shot('tracks', '#tracks .btn.small, #mirBtn');

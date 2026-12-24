@@ -208,6 +208,7 @@ function makeKart(R, id, charId, human, slot, build) {
     item: null, roll: 0, pend: null, stock: 0, itemHeld: 0, hitCD: 0, wallCD: 0, rank: slot, offroad: false,
     input: { steer: 0, drift: false, item: false, brake: false }, prevItem: false, holdStart: null, stall: 0,
     ai: null, hop: 0, build: build || null, st: kartStats(charId, build), br: -1, bi: 0, bu: 0, bd: 0,
+    remote: false,   // 多人連線：別台手機開的車（位置由網路資料決定，這邊不模擬）
   };
   if (!human) k.ai = makeAI(R);
   return k;
@@ -229,13 +230,16 @@ function createRace(cfg) {
     T, cfg, mode: cfg.mode || 'race', diff: DIFFS.find(d => d.id === (cfg.diff || 'normal')) || DIFFS[1],
     rand: rng(cfg.seed || 12345), karts: [], proj: [], clouds: [], boxes: [], coins: [], events: [],
     t: -(cfg.countdown == null ? 3 : cfg.countdown), phase: 'count', laps: cfg.laps || LAPS, lightCD: 0, doneT: 0, frame: 0,
+    // 多人連線：net = { host: 是不是房主, grace: 第一位玩家衝線後最多再等幾秒 }；out = 要廣播給別人的事件
+    net: cfg.net || null, out: cfg.net ? [] : null, pseq: 0,
   };
   // 起跑格位：人類放在 humanSlot（預設最後一格），其他依序排
   const chars = cfg.chars, hs = cfg.human == null ? -1 : (cfg.humanSlot == null ? chars.length - 1 : cfg.humanSlot);
   let next = 0;
   chars.forEach((c, i) => {
-    const human = i === cfg.human; let slot;
-    if (human) slot = hs; else { if (next === hs) next++; slot = next++; }
+    const human = cfg.humans ? cfg.humans.includes(i) : i === cfg.human; let slot;
+    if (cfg.slots) slot = cfg.slots[i];
+    else if (human) slot = hs; else { if (next === hs) next++; slot = next++; }
     R.karts.push(makeKart(R, i, c, human, slot, cfg.builds && cfg.builds[i]));
   });
   if (R.mode !== 'tt') {
@@ -323,6 +327,7 @@ function rollItem(R, k) {
 }
 
 function hit(R, k, kind) {
+  if (k.remote) return false;   // 別人的車有沒有被打中，由那台手機自己判定
   if (k.hitCD > 0) return false;
   if (k.shield > 0) { k.shield = 0; k.hitCD = 0.5; R.events.push({ type: 'block', k: k.id }); return false; }
   k.hitCD = 1.2;
@@ -347,21 +352,33 @@ function useItem(R, k) {
   R.events.push({ type: 'use', k: k.id, item: it });
   if (it === 'rocket') { k.boost = Math.max(k.boost, 1.8); k.boostMul = 1.42; }
   else if (it === 'shield') k.shield = 10;
-  else if (it === 'yarn') {
-    const s = k.s + 2.6;
-    R.proj.push({ type: 'yarn', s, d: k.d, v: Math.max(k.sp + 17, 40), life: 5, owner: k.id, t: 0, x: k.x, z: k.z, y: k.y, roll: 0 });
+  const out = R.out ? { type: 'use', k: k.id, item: it, t: R.t } : null;
+  if (it === 'yarn') {
+    const P = { type: 'yarn', s: k.s + 2.6, d: k.d, v: Math.max(k.sp + 17, 40), life: 5, owner: k.id, t: 0, x: k.x, z: k.z, y: k.y, roll: 0, id: k.id + '.' + (R.pseq++) };
+    R.proj.push(P);
+    if (out) Object.assign(out, { id: P.id, s: +P.s.toFixed(2), d: +P.d.toFixed(2), v: +P.v.toFixed(2) });
   } else if (it === 'catnip') {
     const p = sampleAt(T, k.s - 3.2, k.d);
-    R.clouds.push({ x: p.x, z: p.z, y: p.y, r: 2.4, life: 14, owner: k.id, t: 0 });
+    const Cc = { x: p.x, z: p.z, y: p.y, r: 2.4, life: 14, owner: k.id, t: 0, id: k.id + '.' + (R.pseq++) };
+    R.clouds.push(Cc);
+    if (out) Object.assign(out, { id: Cc.id, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) });
   } else if (it === 'paw') {
-    R.lightCD = 12;
-    for (const o of R.karts) if (o !== k && o.rank < k.rank && !o.finished) {
-      if (o.shield > 0) { o.shield = 0; R.events.push({ type: 'block', k: o.id }); continue; }
-      o.shrink = 4.5; o.item = null; o.stock = 0; o.roll = 0; o.pend = null;
-      hit(R, o, 'paw'); o.hitCD = 0;
-    }
-    R.events.push({ type: 'paw', k: k.id });
+    if (out) out.prog = +k.prog.toFixed(1);
+    applyPaw(R, k.id, k.prog);
   }
+  if (out) R.out.push(out);
+}
+// 貓爪閃電：比 prog 這個進度更前面、還沒跑完的車都縮小（別人的車由它們自己的手機套用）
+function applyPaw(R, from, prog) {
+  R.lightCD = 12;
+  const ids = [];
+  for (const o of R.karts) if (o.id !== from && o.prog > prog && !o.finished) {
+    if (o.remote) { ids.push(o.id); continue; }
+    if (o.shield > 0) { o.shield = 0; R.events.push({ type: 'block', k: o.id }); continue; }
+    o.shrink = 4.5; o.item = null; o.stock = 0; o.roll = 0; o.pend = null;
+    hit(R, o, 'paw'); o.hitCD = 0; ids.push(o.id);
+  }
+  R.events.push({ type: 'paw', k: from, ids });
 }
 
 // ───────────────────────── 電腦 AI ─────────────────────────
@@ -432,7 +449,7 @@ function aiInput(R, k, dt) {
   inp.steer = steer; inp.drift = drift; inp.item = item; inp.brake = false;
   // 落後時稍微加速、遙遙領先時稍微收手（只看人類玩家）
   let mul = k.human ? 1 : a.skill;   // 玩家（包含完賽後自動駕駛）車速不打折
-  const H = R.karts.find(o => o.human);
+  let H = null; for (const o of R.karts) if (o.human && (!H || o.prog > H.prog)) H = o;   // 多人時看跑最前面的玩家
   if (H && R.mode !== 'tt') {
     const gap = H.prog - k.prog;   // >0：電腦落後
     mul *= 1 + clamp(gap / 160, -0.06, 0.085) * R.diff.rubber;
@@ -559,6 +576,7 @@ function stepRace(R, dt) {
     R.phase = 'race';
     R.events.push({ type: 'go' });
     for (const k of R.karts) {
+      if (k.remote) continue;
       if (k.human && !k.auto) {
         if (k.holdStart != null && k.holdStart > -1.0) { k.boost = 1.2; k.boostMul = 1.3; R.events.push({ type: 'rocketStart', k: k.id }); }
         else if (k.holdStart != null && k.holdStart <= -2.0) { k.stall = 0.7; R.events.push({ type: 'stall', k: k.id }); }
@@ -567,7 +585,7 @@ function stepRace(R, dt) {
     }
   }
   if (R.lightCD > 0) R.lightCD -= dt;
-  for (const k of R.karts) stepKart(R, k, dt);
+  for (const k of R.karts) if (!k.remote) stepKart(R, k, dt);
   if (R.t < 0) return;
   // 卡丁車互撞
   const K = R.karts;
@@ -605,7 +623,7 @@ function stepRace(R, dt) {
     for (const k of K) {
       if ((k.x - B.x) ** 2 + (k.z - B.z) ** 2 < 2.0 * 2.0 && Math.abs(k.y - B.y) < 2.5) {
         B.respawn = 2.5; R.events.push({ type: 'box', k: k.id, x: B.x, y: B.y, z: B.z });
-        if (!k.item && !k.pend) { k.pend = rollItem(R, k); k.roll = 1.1; if (k.ai) k.ai.itemT = 0; }
+        if (!k.item && !k.pend && !k.remote) { k.pend = rollItem(R, k); k.roll = 1.1; if (k.ai) k.ai.itemT = 0; }
         break;
       }
     }
@@ -614,7 +632,7 @@ function stepRace(R, dt) {
   for (const C of R.coins) {
     if (C.respawn > 0) { C.respawn -= dt; continue; }
     for (const k of K) if ((k.x - C.x) ** 2 + (k.z - C.z) ** 2 < 1.6 * 1.6 && Math.abs(k.y - C.y) < 2.5) {
-      C.respawn = 9; if (k.coins < 10) k.coins++; R.events.push({ type: 'coin', k: k.id }); break;
+      C.respawn = 9; if (k.coins < 10 && !k.remote) k.coins++; R.events.push({ type: 'coin', k: k.id }); break;
     }
   }
   // 毛線球
@@ -633,7 +651,7 @@ function stepRace(R, dt) {
     let gone = P.life <= 0;
     for (const k of K) {
       if (k.id === P.owner && P.t < 0.4) continue;
-      if ((k.x - P.x) ** 2 + (k.z - P.z) ** 2 < 1.7 * 1.7 && Math.abs(k.y - P.y) < 2) { hit(R, k, 'yarn'); gone = true; break; }
+      if ((k.x - P.x) ** 2 + (k.z - P.z) ** 2 < 1.7 * 1.7 && Math.abs(k.y - P.y) < 2) { hit(R, k, 'yarn'); gone = true; if (R.out && !k.remote) R.out.push({ type: 'pop', id: P.id }); break; }
     }
     if (gone) { R.events.push({ type: 'pop', x: P.x, y: P.y, z: P.z, item: 'yarn' }); R.proj.splice(i, 1); }
   }
@@ -643,7 +661,7 @@ function stepRace(R, dt) {
     let gone = C.life <= 0;
     for (const k of K) {
       if (k.id === C.owner && C.t < 0.8) continue;
-      if ((k.x - C.x) ** 2 + (k.z - C.z) ** 2 < (C.r + 0.8) ** 2 && Math.abs(k.y - C.y) < 2.5) { hit(R, k, 'cloud'); gone = true; break; }
+      if ((k.x - C.x) ** 2 + (k.z - C.z) ** 2 < (C.r + 0.8) ** 2 && Math.abs(k.y - C.y) < 2.5) { hit(R, k, 'cloud'); gone = true; if (R.out && !k.remote) R.out.push({ type: 'pop', id: C.id }); break; }
     }
     if (gone) { R.events.push({ type: 'pop', x: C.x, y: C.y, z: C.z, item: 'catnip' }); R.clouds.splice(i, 1); }
   }
@@ -651,8 +669,82 @@ function stepRace(R, dt) {
   const order = K.slice().sort((a, b) => (a.finished && b.finished) ? a.finishT - b.finishT : a.finished ? -1 : b.finished ? 1 : b.prog - a.prog);
   order.forEach((k, i) => { k.rank = i; });
   // 結束判定
-  const humans = K.filter(k => k.human);
-  if (R.phase === 'race' && (humans.length ? humans.every(k => k.finished) : K.every(k => k.finished))) { R.phase = 'done'; R.doneT = R.t; }
+  // 多人連線時只有房主判定比賽結束（其他人等房主送成績）
+  if (R.phase === 'race' && !(R.net && !R.net.host)) {
+    const humans = K.filter(k => k.human);
+    let done = humans.length ? humans.every(k => k.finished) : K.every(k => k.finished);
+    if (R.net && humans.some(k => k.finished)) {
+      if (R.firstFin == null) R.firstFin = R.t;
+      if (R.t - R.firstFin > (R.net.grace || 30)) done = true;   // 第一位玩家衝線後，最多再等 30 秒
+    }
+    if (done) { R.phase = 'done'; R.doneT = R.t; }
+  }
+}
+
+// ───────────────────────── 多人連線 ─────────────────────────
+// 車子狀態壓成一個陣列送出去（每秒 10 次）
+const ITEM_IDS = Object.keys(ITEMS);
+function packKart(k) {
+  const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
+  return [r2(k.x), r2(k.y), r2(k.z), r3(k.hd), r1(k.sp), r1(k.prog), k.lap, k.drift, k.tier, r2(k.boost), r2(k.spin), r2(k.spin0 || 0), r2(k.shrink), r2(k.shield),
+    r2(k.dizzy), r2(k.input.steer || 0), r2(k.air), k.coins, k.finished ? r3(k.finishT) : 0, k.item ? ITEM_IDS.indexOf(k.item) : -1, k.br, k.stock || 0];
+}
+function unpackKart(a) {
+  return { x: a[0], y: a[1], z: a[2], hd: a[3], sp: a[4], prog: a[5], lap: a[6], drift: a[7], tier: a[8], boost: a[9], spin: a[10], spin0: a[11], shrink: a[12], shield: a[13],
+    dizzy: a[14], steer: a[15], air: a[16], coins: a[17], fin: a[18], item: a[19] >= 0 ? ITEM_IDS[a[19]] : null, br: a[20], stock: a[21] };
+}
+// 兩筆之間內插（位置、方向、進度）
+function lerpKart(a, b, u) {
+  const o = Object.assign({}, u < 0.5 ? a : b);
+  o.x = lerp(a.x, b.x, u); o.y = lerp(a.y, b.y, u); o.z = lerp(a.z, b.z, u); o.hd = wrapA(a.hd + wrapA(b.hd - a.hd) * u);
+  o.sp = lerp(a.sp, b.sp, u); o.prog = lerp(a.prog, b.prog, u); o.steer = lerp(a.steer, b.steer, u); o.air = lerp(a.air, b.air, u);
+  o.lap = b.lap; o.br = b.br; o.fin = b.fin;
+  return o;
+}
+// 把網路收到的狀態套到遠端車上
+function setRemote(R, k, s) {
+  const T = R.T;
+  if (!isFinite(s.x) || !isFinite(s.z) || !isFinite(s.hd)) return;   // 壞掉的資料不要用
+  const far = !k.netInit || (k.x - s.x) ** 2 + (k.z - s.z) ** 2 > 400;
+  if (s.spin > 0 && k.spin <= 0) R.events.push({ type: 'hit', k: k.id, kind: 'yarn', lost: 0, remote: true });
+  if (s.dizzy > 0 && k.dizzy <= 0) R.events.push({ type: 'hit', k: k.id, kind: 'cloud', lost: 0, remote: true });
+  k.x = s.x; k.y = s.y; k.z = s.z; k.hd = k.mv = s.hd; k.sp = s.sp;
+  k.drift = s.drift; k.tier = s.tier; k.boost = s.boost; k.spin = s.spin; k.spin0 = s.spin0; k.shrink = s.shrink; k.shield = s.shield;
+  k.dizzy = s.dizzy; k.input.steer = s.steer; k.air = s.air; k.coins = s.coins; k.item = s.item; k.stock = s.stock; k.roll = 0; k.pend = null;
+  if (s.br >= 0 && T.cuts[s.br]) {
+    const B = T.cuts[s.br];
+    if (k.br !== s.br || far) { let best = 0, bd = 1e18; for (let j = 0; j < B.n; j++) { const dx = k.x - B.x[j], dz = k.z - B.z[j], dd = dx * dx + dz * dz; if (dd < bd) { bd = dd; best = j; } } k.bi = best; }
+    k.br = s.br; locateCut(T, B, k);
+  } else { k.br = -1; locate(T, k, far); }
+  const Cu = k.br >= 0 ? T.cuts[k.br] : null;
+  k.offroad = k.air <= 0 && (Cu ? Math.abs(k.bd) > Cu.half + 0.35 : Math.abs(k.d) > T.half + 0.35);
+  k.spinHd = Cu ? Math.atan2(Cu.tz[k.bi], Cu.tx[k.bi]) : Math.atan2(T.tz[k.si], T.tx[k.si]);   // 接手時如果正在打轉，轉完要面向前方
+  if (k.spin > 0 && !(k.spin0 > 0)) k.spin0 = k.spin;
+  k.lap = s.lap; k.prog = s.prog; k.prevS = k.s; k.prevSi = k.si;
+  if (s.fin > 0 && !k.finished) { k.finished = true; k.finishT = s.fin; R.events.push({ type: 'finish', k: k.id, time: s.fin, remote: true }); }
+  k.netInit = true;
+}
+// 收到別台手機的道具事件
+function netEvent(R, e) {
+  const T = R.T, lag = Math.max(0, Math.min(1.5, R.t - (e.t || R.t)));
+  if (e.type === 'use') {
+    R.events.push({ type: 'use', k: e.k, item: e.item, remote: true });
+    if (e.item === 'yarn') {
+      const P = { type: 'yarn', s: e.s + e.v * lag, d: e.d, v: e.v, life: 5 - lag, owner: e.k, t: lag, x: 0, z: 0, y: 0, roll: 0, id: e.id };
+      const p = sampleAt(T, P.s, P.d); P.x = p.x; P.y = p.y; P.z = p.z; R.proj.push(P);
+    } else if (e.item === 'catnip') R.clouds.push({ x: e.x, y: e.y, z: e.z, r: 2.4, life: 14 - lag, owner: e.k, t: lag, id: e.id });
+    else if (e.item === 'paw') applyPaw(R, e.k, e.prog);
+  } else if (e.type === 'pop') {
+    for (const L of [R.proj, R.clouds]) { const i = L.findIndex(o => o.id === e.id); if (i >= 0) { const o = L[i]; R.events.push({ type: 'pop', x: o.x, y: o.y, z: o.z, item: L === R.proj ? 'yarn' : 'catnip' }); L.splice(i, 1); } }
+  }
+}
+// 玩家斷線：房主接手，換成電腦開
+function takeover(R, k, skill) {
+  k.remote = false; k.human = false; k.auto = false; k.taken = true;
+  if (k.spinHd == null) k.spinHd = k.hd;
+  if (!(k.boostMul > 0)) k.boostMul = 1;
+  k.ai = makeAI(R, skill != null ? skill : 0.9);
+  k.prevS = k.s; k.prevSi = k.si; k.lapStart = R.t; k.input.item = false; k.prevItem = false;
 }
 
 // 比賽結束時還沒跑完的車：用剩下距離估算完成時間
@@ -668,7 +760,8 @@ function results(R) {
   return rows;
 }
 
-const API = { CHARS, CHAR, BODIES, WHEELS, COLORS, ACCS, BODY, WHEEL, kartStats, DRIFT, DIFFS, ITEMS, POINTS, LAPS, buildTrack, sampleAt, createRace, stepRace, results, clamp, lerp, wrapA, rng };
+const API = { CHARS, CHAR, BODIES, WHEELS, COLORS, ACCS, BODY, WHEEL, kartStats, DRIFT, DIFFS, ITEMS, POINTS, LAPS, buildTrack, sampleAt, createRace, stepRace, results, clamp, lerp, wrapA, rng,
+  packKart, unpackKart, lerpKart, setRemote, netEvent, takeover, applyPaw };
 root.KartCore = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

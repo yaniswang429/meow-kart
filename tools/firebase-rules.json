@@ -187,6 +187,55 @@
             ".validate": "newData.isString() && newData.val().length <= 30000"
           }
         }
+      },
+      "rooms": {
+        ".read": true,
+        ".indexOn": [
+          "t"
+        ],
+        "$code": {
+          ".write": "$code.matches(/^[0-9]{4}$/)",
+          ".validate": "newData.hasChildren(['t', 'h'])",
+          "t": {
+            ".validate": "newData.isNumber()"
+          },
+          "h": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9]{6,12}$/)"
+          },
+          "st": {
+            ".validate": "newData.val() == 'lobby' || newData.val() == 'race'"
+          },
+          "hb": {
+            ".validate": "newData.isNumber()"
+          },
+          "set": {
+            ".validate": "newData.isString() && newData.val().length <= 300"
+          },
+          "cfg": {
+            ".validate": "newData.isString() && newData.val().length <= 6000"
+          },
+          "res": {
+            ".validate": "newData.isString() && newData.val().length <= 3000"
+          },
+          "pl": {
+            "$p": {
+              ".validate": "$p.matches(/^[a-z0-9]{6,12}$/) && newData.isString() && newData.val().length <= 300"
+            }
+          },
+          "s": {
+            "$p": {
+              ".validate": "$p.matches(/^[a-z0-9]{6,12}$/) && newData.isString() && newData.val().length <= 9000"
+            }
+          },
+          "ck": {
+            "$p": {
+              ".validate": "$p.matches(/^[a-z0-9]{6,12}$/) && newData.isNumber()"
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
       }
     },
     "$other": {
