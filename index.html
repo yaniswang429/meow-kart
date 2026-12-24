@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="喵喵卡丁車">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#ff5fa2">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>喵喵卡丁車 🏎️</title>
+<style>
+  :root { --pink: #ff5fa2; --pink-d: #c2367e; --yellow: #ffd166; --ink: #3a2240;
+          --font: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Heiti TC", sans-serif;
+          --sat: env(safe-area-inset-top); --sab: env(safe-area-inset-bottom); --sal: env(safe-area-inset-left); --sar: env(safe-area-inset-right); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1a1030; font-family: var(--font); color: #fff;
+               user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; overscroll-behavior: none; }
+  #cv { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; }
+  .hidden { display: none !important; }
+  .screen { position: fixed; inset: 0; padding: max(14px, var(--sat)) max(16px, var(--sar)) max(14px, var(--sab)) max(16px, var(--sal)); }
+
+  /* 按鈕 */
+  .btn { font: inherit; font-weight: 900; font-size: 20px; color: #fff; border: 0; cursor: pointer; padding: 12px 26px; border-radius: 999px;
+         background: linear-gradient(#ff9ccb, #ff5fa2); box-shadow: 0 5px 0 #c2367e, 0 8px 18px rgba(80, 10, 50, .35);
+         text-shadow: 0 2px 0 rgba(150, 30, 90, .45); letter-spacing: 1px; transition: transform .08s; }
+  .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #c2367e; }
+  .btn.big { font-size: 24px; padding: 14px 30px; min-width: 230px; background: linear-gradient(#ffe08a, #ffb020); box-shadow: 0 6px 0 #c47a00, 0 10px 20px rgba(120, 60, 0, .35); text-shadow: 0 2px 0 rgba(160, 80, 0, .5); }
+  .btn.blue { background: linear-gradient(#8fd0ff, #3d8bff); box-shadow: 0 5px 0 #2a5fc4, 0 8px 18px rgba(20, 40, 120, .3); text-shadow: 0 2px 0 rgba(30, 60, 150, .45); }
+  .btn.green { background: linear-gradient(#8ef0a0, #2fbf55); box-shadow: 0 5px 0 #1f8a3c, 0 8px 18px rgba(20, 90, 40, .3); text-shadow: 0 2px 0 rgba(20, 100, 40, .45); }
+  .btn.gray { background: linear-gradient(#c9c3d6, #8f86a3); box-shadow: 0 5px 0 #625a75; text-shadow: 0 2px 0 rgba(60, 50, 80, .45); }
+  .btn.small { font-size: 15px; padding: 8px 14px; }
+  .panel { background: rgba(255, 255, 255, .94); color: var(--ink); border-radius: 22px; box-shadow: 0 10px 40px rgba(40, 0, 40, .35); border: 4px solid #fff; }
+
+  /* 標題 */
+  #title { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+           background: radial-gradient(ellipse at 50% 40%, rgba(30, 10, 50, .05), rgba(30, 10, 50, .55)); }
+  .logo { text-align: center; line-height: 1; animation: float 3s ease-in-out infinite; margin-bottom: 6px; }
+  .logo .l1 { display: block; font-size: min(76px, 12vw); font-weight: 900; color: #ffe066; letter-spacing: 6px; -webkit-text-stroke: 3px #c2367e; paint-order: stroke fill; text-shadow: 0 6px 0 #c2367e, 0 12px 26px rgba(80, 10, 60, .5); }
+  .logo .l2 { display: block; font-size: min(54px, 8.6vw); font-weight: 900; color: #fff; letter-spacing: 8px; -webkit-text-stroke: 3px #c2367e; paint-order: stroke fill; text-shadow: 0 5px 0 #c2367e, 0 10px 22px rgba(80, 10, 60, .45); }
+  @keyframes float { 50% { transform: translateY(-8px) rotate(-1deg); } }
+  .menu { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; max-width: 760px; }
+  .menu .btn { min-width: 200px; }
+  .toggles { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .toggles .btn { font-size: 14px; padding: 7px 14px; box-shadow: 0 3px 0 #625a75; }
+  .credit { font-size: 12px; color: rgba(255, 255, 255, .75); text-shadow: 0 1px 2px #000; }
+
+  /* 選角色 */
+  #chars { display: grid; grid-template-columns: 1fr minmax(280px, 34%); gap: 14px; pointer-events: none; }
+  #chars > * { pointer-events: auto; }
+  #chars .left { display: flex; flex-direction: column; justify-content: space-between; }
+  #chars h2, #tracks h2 { margin: 0; font-size: 26px; text-shadow: 0 3px 0 #c2367e, 0 4px 10px rgba(0, 0, 0, .4); }
+  #charList { display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); gap: 10px; }
+  .char { font: inherit; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 16px; border: 3px solid #fff; background: rgba(255, 255, 255, .88); color: var(--ink); cursor: pointer; font-size: 18px; }
+  .char.sel { background: #fff; border-color: var(--pink); box-shadow: 0 0 0 4px rgba(255, 95, 162, .45); transform: translateY(-2px); }
+  .dot { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(0, 0, 0, .25); vertical-align: middle; margin-right: 6px; flex: none; }
+  #charInfo { padding: 16px 18px; align-self: end; }
+  #charInfo h3 { margin: 0 0 4px; font-size: 26px; color: var(--pink-d); }
+  #charInfo p { margin: 0 0 10px; font-size: 15px; }
+  .stat { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 14px; font-weight: 700; }
+  .stat span { width: 36px; } .stat i { flex: 1; height: 12px; border-radius: 9px; background: #eee3f0; overflow: hidden; }
+  .stat em { display: block; height: 100%; background: linear-gradient(90deg, #ffb020, #ff5fa2); border-radius: 9px; }
+  #diffRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #diffRow span { font-weight: 900; text-shadow: 0 2px 4px #000; }
+  #diffRow button { font: inherit; font-weight: 900; padding: 8px 16px; border-radius: 999px; border: 3px solid #ff9cc8; background: rgba(255, 255, 255, .92); color: var(--ink); cursor: pointer; box-shadow: 0 3px 0 rgba(160, 40, 100, .3); }
+  #diffRow button.sel { background: var(--yellow); border-color: #ff9f1c; }
+  .navRow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+
+  /* 選賽道 */
+  #tracks { display: flex; flex-direction: column; gap: 10px; background: linear-gradient(rgba(30, 10, 50, .35), rgba(30, 10, 50, .6)); }
+  #trackList { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-content: start; touch-action: pan-y; padding: 4px; }
+  .cupHead { grid-column: 1 / -1; font-size: 20px; font-weight: 900; margin-top: 4px; text-shadow: 0 2px 4px #000; }
+  .trk, .cup { font: inherit; text-align: left; padding: 10px 12px; border-radius: 16px; border: 3px solid #fff; background: rgba(255, 255, 255, .92); color: var(--ink); cursor: pointer; position: relative; }
+  .trk .em, .cup .em { font-size: 30px; } .trk b, .cup b { display: block; font-size: 18px; } .trk small, .cup small { font-size: 12.5px; color: #7a5a80; }
+  .trk .best { margin-top: 4px; font-size: 13px; font-weight: 900; color: #c2367e; }
+  .cup { grid-column: span 2; padding: 18px; } .cup .em { font-size: 44px; } .cup b { font-size: 26px; }
+  .cup .medal { position: absolute; right: 14px; top: 10px; font-size: 40px; }
+
+  /* 比賽 HUD */
+  #hud { pointer-events: none; }
+  #hud .tl { position: absolute; left: max(14px, var(--sal)); top: max(10px, var(--sat)); }
+  #hudRank { font-weight: 900; line-height: 1; -webkit-text-stroke: 3px #3a1240; paint-order: stroke fill; text-shadow: 0 4px 0 #3a1240; }
+  #hudRank b { font-size: 64px; } #hudRank small { font-size: 26px; }
+  #hudRank.r1 { color: #ffd23f; } #hudRank.r2 { color: #e6eef8; } #hudRank.r3 { color: #ffa45a; } #hudRank.r4 { color: #ffffff; }
+  .hudLine { font-weight: 900; font-size: 18px; text-shadow: 0 2px 0 #3a1240, 0 0 6px rgba(0, 0, 0, .6); margin-top: 2px; }
+  #hudTrack { font-size: 14px; opacity: .9; }
+  #hud .tc { position: absolute; left: 50%; top: max(10px, var(--sat)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
+  #hudItem { width: 74px; height: 74px; border-radius: 20px; background: rgba(255, 255, 255, .88); border: 4px solid #ff5fa2; display: flex; align-items: center; justify-content: center; font-size: 46px; box-shadow: 0 4px 0 #c2367e; position: relative; }
+  #hudItem sub { position: absolute; right: 4px; bottom: 2px; font-size: 16px; font-weight: 900; color: #c2367e; }
+  #hudItem.rolling { animation: shake .12s infinite; }
+  @keyframes shake { 50% { transform: rotate(6deg) scale(1.05); } }
+  #hud .tr { position: absolute; right: max(14px, var(--sar)); top: max(10px, var(--sat)); text-align: right; }
+  #mini { width: 150px; height: 150px; display: block; margin-left: auto; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .4)); }
+  #hudTime { font-size: 22px; }
+  #hud .bc { position: absolute; left: 50%; bottom: max(14px, var(--sab)); transform: translateX(-50%); text-align: center; }
+  #hudSpeed { font-weight: 900; font-size: 20px; text-shadow: 0 2px 0 #3a1240; }
+  #driftMeter { width: 180px; height: 12px; border-radius: 8px; background: rgba(0, 0, 0, .4); border: 2px solid #fff; overflow: hidden; margin: 0 auto 6px; }
+  #driftMeter i { display: block; height: 100%; width: 0; background: #ffffff; }
+  #driftMeter[data-tier="1"] i { background: #4dc3ff; } #driftMeter[data-tier="2"] i { background: #ff9a2e; } #driftMeter[data-tier="3"] i { background: #d36bff; }
+  #bigMsg { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-size: min(84px, 14vw); font-weight: 900; color: #ffe066; -webkit-text-stroke: 4px #c2367e; paint-order: stroke fill; text-shadow: 0 6px 0 #c2367e, 0 10px 20px rgba(0, 0, 0, .4); }
+  #bigMsg.pop { animation: pop .45s ease-out; }
+  @keyframes pop { 0% { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+  #subMsg { position: absolute; left: 0; right: 0; top: calc(30% + min(96px, 16vw)); text-align: center; font-size: 22px; font-weight: 900; text-shadow: 0 2px 0 #3a1240, 0 0 8px #000; }
+  #startHint { position: absolute; left: 0; right: 0; bottom: 30%; text-align: center; font-size: 17px; font-weight: 900; text-shadow: 0 2px 0 #3a1240, 0 0 8px #000; }
+  .popTxt { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); font-weight: 900; font-size: 26px; color: #fff; text-shadow: 0 3px 0 #c2367e, 0 0 10px rgba(0, 0, 0, .5); animation: rise 1.1s ease-out forwards; white-space: nowrap; }
+  @keyframes rise { to { transform: translate(-50%, -80px); opacity: 0; } }
+  #pauseBtn { pointer-events: auto; position: absolute; right: max(14px, var(--sar)); top: calc(max(10px, var(--sat)) + 210px); }
+  html:not(.touch) #pauseBtn { top: calc(max(10px, var(--sat)) + 200px); }
+
+  /* 觸控按鈕 */
+  .tb { display: none; pointer-events: auto; position: absolute; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .85); color: #fff; font-weight: 900; font-family: var(--font);
+        background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, .35), rgba(255, 255, 255, .1)); box-shadow: 0 5px 0 rgba(0, 0, 0, .35);
+        display: none; align-items: center; justify-content: center; text-shadow: 0 2px 3px rgba(0, 0, 0, .6); touch-action: none; }
+  html.touch .tb { display: flex; }
+  .tb.on { transform: translateY(3px); filter: brightness(1.5); box-shadow: 0 1px 0 rgba(0, 0, 0, .35); }
+  #tL, #tR { width: 96px; height: 96px; bottom: max(18px, var(--sab)); font-size: 38px; }
+  #tL { left: max(18px, var(--sal)); } #tR { left: calc(max(18px, var(--sal)) + 108px); }
+  #tDrift { width: 108px; height: 108px; right: max(18px, var(--sar)); bottom: max(18px, var(--sab)); font-size: 20px; background: radial-gradient(circle at 35% 30%, rgba(150, 210, 255, .75), rgba(60, 130, 255, .4)); }
+  #tItem { width: 82px; height: 82px; right: calc(max(18px, var(--sar)) + 118px); bottom: calc(max(18px, var(--sab)) + 34px); font-size: 17px; background: radial-gradient(circle at 35% 30%, rgba(255, 170, 210, .75), rgba(255, 95, 162, .4)); }
+  #tItem.ready { border-color: #ffe066; box-shadow: 0 0 18px #ffe066, 0 5px 0 rgba(0, 0, 0, .35); }
+  #tBrake { width: 60px; height: 60px; right: calc(max(18px, var(--sar)) + 212px); bottom: max(14px, var(--sab)); font-size: 14px; }
+  html.touch #hud .bc { bottom: calc(max(14px, var(--sab)) + 6px); }
+
+  /* 暫停、結果、說明 */
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20, 5, 30, .55); padding: 16px; }
+  .overlay .panel { padding: 22px 26px; max-width: 640px; width: 100%; max-height: 92vh; overflow-y: auto; text-align: center; touch-action: pan-y; }
+  .overlay h2 { margin: 0 0 12px; color: var(--pink-d); font-size: 28px; }
+  .col { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  #results { display: flex; align-items: center; justify-content: center; background: rgba(20, 5, 30, .45); }
+  #results .panel { padding: 18px 22px; width: min(620px, 96vw); max-height: 94vh; overflow-y: auto; text-align: center; touch-action: pan-y; }
+  #resTitle { margin: 0 0 10px; font-size: 26px; color: var(--pink-d); }
+  table.res { width: 100%; border-collapse: collapse; font-size: 17px; font-weight: 700; }
+  table.res td { padding: 5px 8px; border-bottom: 1px solid #f1e3ee; text-align: left; }
+  table.res td.p { width: 36px; font-size: 20px; font-weight: 900; color: #c2367e; text-align: center; }
+  table.res td.pts { text-align: right; color: #2f9e44; font-weight: 900; }
+  table.res tr.me { background: #fff3bf; }
+  #resBtns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  .ttBox .big { font-size: 54px; font-weight: 900; color: #c2367e; } .ttBox div { font-size: 18px; margin: 3px; } .ttBox .prev { margin-top: 10px; color: #7a5a80; }
+  .trophy { font-size: 90px; line-height: 1.1; animation: pop .6s ease-out; } .trophyTxt { font-size: 24px; font-weight: 900; color: #c2367e; margin-bottom: 10px; }
+  .help { text-align: left; font-size: 15.5px; line-height: 1.65; }
+  .help h3 { margin: 10px 0 4px; color: #c2367e; }
+  .help kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: #f1e3ee; border: 1px solid #d9c2d4; font-family: inherit; font-weight: 900; }
+  #rot { display: none; position: fixed; left: 0; right: 0; bottom: 12px; text-align: center; font-size: 15px; font-weight: 900; text-shadow: 0 2px 4px #000; pointer-events: none; z-index: 20; }
+  @media (orientation: portrait) and (pointer: coarse) { #rot { display: block; } }
+
+  /* 小螢幕（手機橫放） */
+  @media (max-height: 460px) {
+    .logo .l1 { font-size: 54px; } .logo .l2 { font-size: 38px; } #title { gap: 8px; }
+    .menu .btn { min-width: 170px; font-size: 18px; padding: 10px 18px; }
+    #charList { grid-template-columns: repeat(3, minmax(0, 130px)); gap: 6px; } .char { padding: 6px 8px; font-size: 16px; }
+    #charInfo { padding: 10px 12px; } #charInfo h3 { font-size: 21px; } #charInfo p { font-size: 13px; margin-bottom: 4px; }
+    #chars h2, #tracks h2 { font-size: 21px; }
+    #hudRank b { font-size: 48px; } #mini { width: 118px; height: 118px; } #hudItem { width: 60px; height: 60px; font-size: 36px; }
+    #tL, #tR { width: 84px; height: 84px; } #tR { left: calc(max(18px, var(--sal)) + 96px); }
+    #tDrift { width: 96px; height: 96px; } #tItem { width: 72px; height: 72px; right: calc(max(18px, var(--sar)) + 106px); }
+    #tBrake { right: calc(max(18px, var(--sar)) + 188px); }
+    #pauseBtn { top: calc(max(10px, var(--sat)) + 160px) !important; }
+    #trackList { grid-template-columns: repeat(4, minmax(0, 1fr)); } .trk small { display: none; }
+  }
+  @media (max-width: 700px) and (orientation: portrait) { #trackList { grid-template-columns: repeat(2, minmax(0, 1fr)); } #chars { grid-template-columns: 1fr; } #charList { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="title" class="screen">
+  <div class="logo"><span class="l1">喵喵</span><span class="l2">卡丁車</span></div>
+  <div class="menu">
+    <button class="btn big" data-a="cup">🏆 大獎賽</button>
+    <button class="btn" data-a="race">🏁 單場比賽</button>
+    <button class="btn blue" data-a="tt">⏱️ 計時賽</button>
+  </div>
+  <div class="toggles">
+    <button class="btn gray" data-a="help">❓ 操作說明</button>
+    <button class="btn gray" data-a="sfx">🔊 音效：開</button>
+    <button class="btn gray" data-a="music">🎵 音樂：開</button>
+  </div>
+  <div class="credit">原創貓咪卡丁車遊戲・角色來自《小橘貓回家記》《喵喵消消派對》</div>
+</div>
+
+<div id="chars" class="screen hidden">
+  <div class="left">
+    <div class="col" style="align-items:flex-start">
+      <h2>選擇車手</h2>
+      <div id="charList"></div>
+    </div>
+    <div class="col" style="align-items:flex-start">
+      <div id="diffRow"><span>難度</span><button data-d="easy">輕鬆</button><button data-d="normal">普通</button><button data-d="hard">困難</button></div>
+      <div class="navRow"><button class="btn gray" data-a="back">◀ 返回</button><button class="btn big" data-a="next">下一步 ▶</button></div>
+    </div>
+  </div>
+  <div id="charInfo" class="panel"></div>
+</div>
+
+<div id="tracks" class="screen hidden">
+  <div class="navRow"><button class="btn gray small" data-a="back">◀ 返回</button><h2 id="tracksTitle">選擇賽道</h2></div>
+  <div id="trackList"></div>
+</div>
+
+<div id="hud" class="screen hidden">
+  <div class="tl">
+    <div id="hudRank"></div>
+    <div class="hudLine" id="hudLap">圈數 1/3</div>
+    <div class="hudLine" id="hudCoins">🐟 × 0</div>
+    <div class="hudLine" id="hudTrack"></div>
+  </div>
+  <div class="tc"><div id="hudItem"></div></div>
+  <div class="tr">
+    <canvas id="mini" width="300" height="300"></canvas>
+    <div class="hudLine" id="hudTime">0:00.00</div>
+  </div>
+  <button id="pauseBtn" class="btn gray small" data-a="pause">⏸ 暫停</button>
+  <div class="bc"><div id="driftMeter" class="hidden"><i></i></div><div id="hudSpeed">0 km/h</div></div>
+  <div id="bigMsg"></div><div id="subMsg"></div>
+  <div id="startHint">倒數到「1」的時候按住 甩尾鍵 → 起步衝刺！</div>
+  <button class="tb" id="tL">◀</button><button class="tb" id="tR">▶</button>
+  <button class="tb" id="tDrift">甩尾</button><button class="tb" id="tItem">道具</button><button class="tb" id="tBrake">煞車</button>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="panel col">
+    <h2>⏸ 暫停中</h2>
+    <button class="btn big" data-a="resume">繼續比賽</button>
+    <button class="btn blue" data-a="restart">重新開始這場</button>
+    <div class="toggles"><button class="btn gray small" data-a="sfx">🔊 音效：開</button><button class="btn gray small" data-a="music">🎵 音樂：開</button></div>
+    <button class="btn gray" data-a="title">離開回標題</button>
+  </div>
+</div>
+
+<div id="results" class="screen hidden">
+  <div class="panel"><h2 id="resTitle"></h2><div id="resBody"></div><div id="resBtns"></div></div>
+</div>
+
+<div id="help" class="overlay hidden">
+  <div class="panel help">
+    <h2 style="text-align:center">❓ 操作說明</h2>
+    <h3>🎮 鍵盤</h3>
+    <kbd>←</kbd> <kbd>→</kbd> 轉彎（也可以用 <kbd>A</kbd> <kbd>D</kbd>）・車子會自動踩油門<br>
+    <kbd>空白鍵</kbd> 或 <kbd>Shift</kbd> 按住甩尾・<kbd>X</kbd> 或 <kbd>Z</kbd> 使用道具・<kbd>↓</kbd> 煞車 / 倒車・<kbd>P</kbd> 暫停
+    <h3>📱 手機</h3>
+    左下 ◀ ▶ 轉彎；右下「甩尾」按住、「道具」點一下、「煞車」在上面。建議把手機橫過來玩。
+    <h3>🔥 甩尾加速</h3>
+    轉彎時按住甩尾，火花會從 <b style="color:#3d9bff">藍色</b> → <b style="color:#ff8a1e">橘色</b> → <b style="color:#b54dff">紫色</b>，放開就會加速，顏色越後面加速越久。<br>
+    倒數到「1」時按住甩尾鍵，起跑會衝刺！太早按會熄火喔。
+    <h3>🎁 道具（撞破彩色禮物箱）</h3>
+    🧶 毛線球：往前滾，會追前面的對手<br>
+    🌿 貓薄荷煙霧：丟在後面，撞到的人會暈頭轉向<br>
+    🐟 魚乾火箭：強力加速<br>
+    📦 紙箱護盾：擋住一次攻擊<br>
+    ⚡ 貓爪閃電：前面所有對手縮小變慢（名次越後面越容易拿到）
+    <h3>🐟 小魚乾</h3>
+    撿越多跑越快（最多 10 隻），被打中會掉 3 隻。
+    <div style="text-align:center;margin-top:14px"><button class="btn" data-a="closeHelp">知道了！</button></div>
+  </div>
+</div>
+<div id="rot">📱 把手機橫過來玩，畫面會更大</div>
+
+<script src="core.js"></script>
+<script src="tracks.js"></script>
+<script type="module" src="game.js"></script>
+<script>
+  // 離線快取（PWA）
+  if ('serviceWorker' in navigator && location.protocol !== 'file:' && !/[?&]nosw\b/.test(location.search))
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+</script>
+</body>
+</html>

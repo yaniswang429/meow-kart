@@ -1,0 +1,509 @@
+// 喵喵卡丁車 — 遊戲核心：賽道幾何、卡丁車物理、甩尾、道具、電腦 AI、比賽規則
+// 不碰畫面（沒有 DOM / Three.js），可以在 Node 裡自動測試
+'use strict';
+(function (root) {
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const wrapA = a => { a %= TAU; if (a > Math.PI) a -= TAU; else if (a < -Math.PI) a += TAU; return a; };
+function rng(seed) {
+  let s = (seed >>> 0) || 1;
+  return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+}
+
+// ───────────────────────── 角色 ─────────────────────────
+// spd 極速、acc 加速、hdl 操控、wt 重量（碰撞時比較不會被推開）
+const CHARS = [
+  { id: 'mochi', name: '麻糬', desc: '橘色虎斑貓，各方面都很平均', spd: 1.00, acc: 1.00, hdl: 1.00, wt: 1.00, kart: '#ff8a3d' },
+  { id: 'tangyuan', name: '湯圓', desc: '小奶貓，起步快、轉彎靈活，但很輕', spd: 0.975, acc: 1.16, hdl: 1.08, wt: 0.78, kart: '#ff9fc4' },
+  { id: 'drmouse', name: '鼠博士', desc: '發明家，極速最快，起步比較慢', spd: 1.04, acc: 0.88, hdl: 0.95, wt: 1.08, kart: '#7c8cff' },
+  { id: 'pudding', name: '布丁', desc: '三花貓，操控最好', spd: 0.985, acc: 1.05, hdl: 1.13, wt: 0.92, kart: '#ffd166' },
+  { id: 'sesame', name: '芝麻', desc: '黑貓，速度快、操控普通', spd: 1.025, acc: 0.96, hdl: 0.98, wt: 1.0, kart: '#6a5acd' },
+  { id: 'snow', name: '雪球', desc: '大白貓，很重，撞人不怕', spd: 1.02, acc: 0.92, hdl: 0.94, wt: 1.28, kart: '#5ec8ff' },
+  { id: 'minionA', name: '鼠小弟・阿灰', desc: '鼠博士的助手', spd: 0.99, acc: 1.0, hdl: 1.0, wt: 0.95, kart: '#9aa3b5', cpuOnly: true },
+  { id: 'minionB', name: '鼠小弟・阿棕', desc: '鼠博士的助手', spd: 0.99, acc: 1.0, hdl: 1.0, wt: 0.95, kart: '#c08a5a', cpuOnly: true },
+];
+const CHAR = Object.fromEntries(CHARS.map(c => [c.id, c]));
+
+// 難度：極速（公尺/秒）與電腦實力
+const DIFFS = [
+  { id: 'easy', name: '輕鬆', vmax: 26, ai: [0.86, 0.93], rubber: 0.6, drift: 1, itemSmart: 0.5 },
+  { id: 'normal', name: '普通', vmax: 30, ai: [0.925, 0.975], rubber: 0.8, drift: 2, itemSmart: 0.75 },
+  { id: 'hard', name: '困難', vmax: 33, ai: [0.95, 0.99], rubber: 0.9, drift: 3, itemSmart: 1.0 },
+];
+
+const ITEMS = {
+  yarn: { name: '毛線球', icon: '🧶', desc: '往前滾，會追前面的對手' },
+  catnip: { name: '貓薄荷煙霧', icon: '🌿', desc: '丟在後面，撞到的會暈頭轉向' },
+  rocket: { name: '魚乾火箭', icon: '🐟', desc: '強力加速' },
+  shield: { name: '紙箱護盾', icon: '📦', desc: '擋住一次攻擊' },
+  paw: { name: '貓爪閃電', icon: '⚡', desc: '讓前面所有對手縮小變慢' },
+};
+const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
+const LAPS = 3;
+
+// ───────────────────────── 賽道 ─────────────────────────
+// 向心 Catmull-Rom：不會在控制點之間打結
+function crPoint(p0, p1, p2, p3, u) {
+  const d = (a, b) => Math.pow(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z), 0.5) || 1e-4;
+  const t0 = 0, t1 = t0 + d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
+  const t = lerp(t1, t2, u);
+  const L = (a, b, ta, tb) => { const w = (t - ta) / (tb - ta); return { x: a.x + (b.x - a.x) * w, y: a.y + (b.y - a.y) * w, z: a.z + (b.z - a.z) * w }; };
+  const A1 = L(p0, p1, t0, t1), A2 = L(p1, p2, t1, t2), A3 = L(p2, p3, t2, t3);
+  const B1 = L(A1, A2, t0, t2), B2 = L(A2, A3, t1, t3);
+  return L(B1, B2, t1, t2);
+}
+
+function buildTrack(def) {
+  const P = def.pts.map(p => ({ x: p[0], z: p[1], y: p[2] || 0 }));
+  const n = P.length, raw = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = P[(i - 1 + n) % n], p1 = P[i], p2 = P[(i + 1) % n], p3 = P[(i + 2) % n];
+    const steps = Math.max(10, Math.ceil(Math.hypot(p2.x - p1.x, p2.z - p1.z) / 0.4));
+    for (let k = 0; k < steps; k++) raw.push(crPoint(p0, p1, p2, p3, k / steps));
+  }
+  // 累積長度後，每 ~1 公尺重新取樣
+  const cum = [0];
+  for (let i = 1; i <= raw.length; i++) { const a = raw[i - 1], b = raw[i % raw.length]; cum.push(cum[i - 1] + Math.hypot(b.x - a.x, b.z - a.z)); }
+  const total = cum[raw.length], N = Math.round(total), step = total / N;
+  const X = new Float32Array(N), Z = new Float32Array(N), Y = new Float32Array(N);
+  let r = 0;
+  for (let i = 0; i < N; i++) {
+    const s = i * step;
+    while (cum[r + 1] < s) r++;
+    const a = raw[r], b = raw[(r + 1) % raw.length], w = (s - cum[r]) / ((cum[r + 1] - cum[r]) || 1);
+    X[i] = lerp(a.x, b.x, w); Z[i] = lerp(a.z, b.z, w); Y[i] = lerp(a.y, b.y, w);
+  }
+  const TX = new Float32Array(N), TZ = new Float32Array(N), NX = new Float32Array(N), NZ = new Float32Array(N), K = new Float32Array(N), G = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const a = (i - 1 + N) % N, b = (i + 1) % N;
+    let tx = X[b] - X[a], tz = Z[b] - Z[a]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+    TX[i] = tx; TZ[i] = tz; NX[i] = tz; NZ[i] = -tx;     // 左手邊法向量（y 朝上）
+    G[i] = (Y[b] - Y[a]) / (2 * step);                    // 坡度
+  }
+  for (let i = 0; i < N; i++) {   // 曲率：>0 代表往左彎
+    const a = (i - 2 + N) % N, b = (i + 2) % N;
+    K[i] = ((TX[b] - TX[a]) * NX[i] + (TZ[b] - TZ[a]) * NZ[i]) / (4 * step);
+  }
+  const half = def.width / 2, wall = half + (def.shoulder == null ? 4 : def.shoulder);
+  // 電腦用的行車線：彎道前段靠內側（平滑後的曲率）
+  const KS = new Float32Array(N), LINE = new Float32Array(N);
+  const W = 14;
+  for (let i = 0; i < N; i++) { let s = 0; for (let o = -W; o <= W; o++) s += K[(i + o + N) % N]; KS[i] = s / (2 * W + 1); }
+  for (let i = 0; i < N; i++) { let s = 0; for (let o = 0; o <= 24; o++) s += KS[(i + o) % N]; LINE[i] = clamp((s / 25) * 95, -(half - 1.8), half - 1.8); }
+  const T = { def, N, L: total, step, x: X, z: Z, y: Y, tx: TX, tz: TZ, nx: NX, nz: NZ, k: K, ks: KS, g: G, line: LINE, half, wall };
+  const at = f => Math.round(((f % 1) + 1) % 1 * N) % N;
+  T.at = at;
+  const F = def.feat || {};
+  T.pads = (F.pads || []).map(([f, d, len]) => ({ i: at(f), d: d || 0, len: len || 8 }));
+  T.jumps = (F.jumps || []).map(f => ({ i: at(f) }));
+  T.boxRows = (F.boxes || []).map(f => at(f));
+  T.coinRows = (F.coins || []).map(([f, d, n]) => ({ i: at(f), d: d || 0, n: n || 5 }));
+  return T;
+}
+function sampleAt(T, s, d) {   // s：公尺（可以超出範圍），d：往左偏移
+  const N = T.N; let f = s / T.step; f = ((f % N) + N) % N;
+  const i = Math.floor(f), j = (i + 1) % N, w = f - i;
+  const x = lerp(T.x[i], T.x[j], w), z = lerp(T.z[i], T.z[j], w), y = lerp(T.y[i], T.y[j], w);
+  const nx = lerp(T.nx[i], T.nx[j], w), nz = lerp(T.nz[i], T.nz[j], w);
+  return { x: x + nx * d, z: z + nz * d, y, i, tx: lerp(T.tx[i], T.tx[j], w), tz: lerp(T.tz[i], T.tz[j], w) };
+}
+
+// ───────────────────────── 卡丁車 ─────────────────────────
+function makeKart(R, id, charId, human, slot) {
+  const T = R.T, ch = CHAR[charId];
+  const row = Math.floor(slot / 2), side = slot % 2 ? -1 : 1;
+  const s = T.L - 7 - row * 6.5 - (slot % 2) * 2.5, d = side * 3.2;
+  const p = sampleAt(T, s, d);
+  const hd = Math.atan2(p.tz, p.tx);
+  const k = {
+    id, ch: charId, human: !!human, auto: false,
+    x: p.x, z: p.z, y: p.y, hd, mv: hd, sp: 0, air: 0, vy: 0,
+    si: p.i, prevSi: p.i, s, d, prevS: s, lap: 0, prog: s - T.L, finished: false, finishT: 0, lapStart: 0, lapTimes: [],
+    drift: 0, charge: 0, tier: 0, boost: 0, boostMul: 1, spin: 0, dizzy: 0, shrink: 0, shield: 0, coins: 0,
+    item: null, roll: 0, pend: null, stock: 0, itemHeld: 0, hitCD: 0, wallCD: 0, rank: slot, offroad: false,
+    input: { steer: 0, drift: false, item: false, brake: false }, prevItem: false, holdStart: null, stall: 0,
+    ai: null, hop: 0,
+  };
+  if (!human) {
+    const D = R.diff, rr = R.rand;
+    k.ai = {
+      skill: lerp(D.ai[0], D.ai[1], rr()), lane: (rr() - 0.5) * 3, lineSkill: 0.7 + rr() * 0.3,
+      noise: 0, noiseT: 0, itemT: 0, driftTier: Math.min(3, D.drift + (rr() < 0.3 ? 1 : 0)), mul: 1, bad: 0,
+    };
+  }
+  return k;
+}
+function stats(k) { return CHAR[k.ch]; }
+
+// ───────────────────────── 比賽 ─────────────────────────
+function createRace(cfg) {
+  const T = cfg.track.N ? cfg.track : buildTrack(cfg.track);
+  const R = {
+    T, cfg, mode: cfg.mode || 'race', diff: DIFFS.find(d => d.id === (cfg.diff || 'normal')) || DIFFS[1],
+    rand: rng(cfg.seed || 12345), karts: [], proj: [], clouds: [], boxes: [], coins: [], events: [],
+    t: -(cfg.countdown == null ? 3 : cfg.countdown), phase: 'count', laps: cfg.laps || LAPS, lightCD: 0, doneT: 0, frame: 0,
+  };
+  // 起跑格位：人類放在 humanSlot（預設最後一格），其他依序排
+  const chars = cfg.chars, hs = cfg.human == null ? -1 : (cfg.humanSlot == null ? chars.length - 1 : cfg.humanSlot);
+  let next = 0;
+  chars.forEach((c, i) => {
+    const human = i === cfg.human; let slot;
+    if (human) slot = hs; else { if (next === hs) next++; slot = next++; }
+    R.karts.push(makeKart(R, i, c, human, slot));
+  });
+  if (R.mode !== 'tt') {
+    for (const i of T.boxRows) for (const d of [-4.2, 0, 4.2]) { const p = sampleAt(T, i * T.step, d); R.boxes.push({ x: p.x, z: p.z, y: p.y, d, respawn: 0, spin: R.rand() * TAU }); }
+  } else {
+    for (const k of R.karts) { k.item = 'rocket'; k.stock = 3; }
+  }
+  for (const c of T.coinRows) for (let j = 0; j < c.n; j++) { const p = sampleAt(T, c.i * T.step + j * 4, c.d); R.coins.push({ x: p.x, z: p.z, y: p.y, respawn: 0 }); }
+  return R;
+}
+function locate(T, k, full) {
+  const N = T.N; let best = k.si, bd = 1e18;
+  if (full) { for (let j = 0; j < N; j++) { const dx = k.x - T.x[j], dz = k.z - T.z[j], dd = dx * dx + dz * dz + (k.y - T.y[j]) ** 2 * 4; if (dd < bd) { bd = dd; best = j; } } }
+  else for (let o = -14; o <= 14; o++) { const j = (k.si + o + N) % N; const dx = k.x - T.x[j], dz = k.z - T.z[j], dd = dx * dx + dz * dz; if (dd < bd) { bd = dd; best = j; } }
+  k.si = best;
+  const dx = k.x - T.x[best], dz = k.z - T.z[best];
+  let s = best * T.step + dx * T.tx[best] + dz * T.tz[best];
+  if (s < 0) s += T.L; else if (s >= T.L) s -= T.L;
+  k.s = s; k.d = dx * T.nx[best] + dz * T.nz[best];
+}
+
+function rollItem(R, k) {
+  const n = R.karts.length; if (n <= 1) return 'rocket';
+  const p = k.rank / (n - 1);
+  const A = { yarn: 0.45, catnip: 0.4, shield: 0.15, rocket: 0, paw: 0 };
+  const M = { yarn: 0.3, catnip: 0.15, shield: 0.15, rocket: 0.3, paw: 0.1 };
+  const Z = { yarn: 0.15, catnip: 0.0, shield: 0.1, rocket: 0.45, paw: 0.3 };
+  const w = {};
+  for (const key in A) w[key] = p < 0.5 ? lerp(A[key], M[key], p / 0.5) : lerp(M[key], Z[key], (p - 0.5) / 0.5);
+  if (R.lightCD > 0 || R.karts.some(o => o.item === 'paw' || o.pend === 'paw')) w.paw = 0;
+  let sum = 0; for (const key in w) sum += w[key];
+  let r = R.rand() * sum;
+  for (const key in w) { r -= w[key]; if (r <= 0) return key; }
+  return 'yarn';
+}
+
+function hit(R, k, kind) {
+  if (k.hitCD > 0) return false;
+  if (k.shield > 0) { k.shield = 0; k.hitCD = 0.5; R.events.push({ type: 'block', k: k.id }); return false; }
+  k.hitCD = 1.2;
+  k.drift = 0; k.charge = 0; k.tier = 0; k.boost = 0;
+  if (kind === 'cloud') { k.dizzy = 1.8; k.sp *= 0.6; }
+  else { k.spin = kind === 'paw' ? 0.6 : 1.1; k.sp *= 0.35; }
+  const lost = Math.min(k.coins, 3); k.coins -= lost;
+  R.events.push({ type: 'hit', k: k.id, kind, lost });
+  return true;
+}
+
+function useItem(R, k) {
+  const T = R.T, it = k.item;
+  if (!it) return;
+  if (k.stock > 1) k.stock--; else { k.item = null; k.stock = 0; }
+  k.itemHeld = 0;
+  R.events.push({ type: 'use', k: k.id, item: it });
+  if (it === 'rocket') { k.boost = Math.max(k.boost, 1.8); k.boostMul = 1.42; }
+  else if (it === 'shield') k.shield = 10;
+  else if (it === 'yarn') {
+    const s = k.s + 2.6;
+    R.proj.push({ type: 'yarn', s, d: k.d, v: Math.max(k.sp + 17, 40), life: 5, owner: k.id, t: 0, x: k.x, z: k.z, y: k.y, roll: 0 });
+  } else if (it === 'catnip') {
+    const p = sampleAt(T, k.s - 3.2, k.d);
+    R.clouds.push({ x: p.x, z: p.z, y: p.y, r: 2.4, life: 14, owner: k.id, t: 0 });
+  } else if (it === 'paw') {
+    R.lightCD = 12;
+    for (const o of R.karts) if (o !== k && o.rank < k.rank && !o.finished) {
+      if (o.shield > 0) { o.shield = 0; R.events.push({ type: 'block', k: o.id }); continue; }
+      o.shrink = 4.5; o.item = null; o.stock = 0; o.roll = 0; o.pend = null;
+      hit(R, o, 'paw'); o.hitCD = 0;
+    }
+    R.events.push({ type: 'paw', k: k.id });
+  }
+}
+
+// ───────────────────────── 電腦 AI ─────────────────────────
+function aiInput(R, k, dt) {
+  const T = R.T, a = k.ai, N = T.N, inp = k.input;
+  const la = Math.round(5 + Math.max(k.sp, 6) * 0.42);
+  const j = (k.si + la) % N;
+  let curv = 0; for (let o = 4; o <= 40; o += 4) curv += T.k[(k.si + o) % N]; curv /= 10;
+  let td = T.line[j] * a.lineSkill + a.lane * (1 - Math.min(1, Math.abs(curv) * 40));
+  // 閃開前面的車和煙霧
+  for (const o of R.karts) {
+    if (o === k) continue;
+    let ds = o.s - k.s; if (ds < -T.L / 2) ds += T.L; else if (ds > T.L / 2) ds -= T.L;
+    if (ds > 0 && ds < 10 && Math.abs(o.d - k.d) < 2.3) { td = k.d + (o.d > k.d ? -2.8 : 2.8); break; }
+  }
+  for (const c of R.clouds) {
+    const dx = c.x - k.x, dz = c.z - k.z, f = dx * Math.cos(k.hd) + dz * Math.sin(k.hd);
+    if (f > 0 && f < 22 && Math.hypot(dx, dz) < 24) { const lat = -dx * Math.sin(k.hd) + dz * Math.cos(k.hd); if (Math.abs(lat) < 3.5) td += lat > 0 ? 3.5 : -3.5; }
+  }
+  td = clamp(td, -(T.half - 1.3), T.half - 1.3);
+  const px = T.x[j] + T.nx[j] * td, pz = T.z[j] + T.nz[j] * td;
+  const want = Math.atan2(pz - k.z, px - k.x);
+  const diff = wrapA(want - k.hd);   // >0：目標在右邊
+  a.noiseT -= dt; if (a.noiseT <= 0) { a.noiseT = 0.4 + R.rand() * 0.8; a.noise = (R.rand() - 0.5) * (a.noiseAmp != null ? a.noiseAmp : 0.5 * (1.05 - a.skill)); }
+  let steer = clamp(-diff * 2.6 + a.noise, -1, 1);
+  // 甩尾
+  let drift = false;
+  if (k.drift) {
+    drift = true;
+    if (Math.abs(curv) < 1 / 110) drift = false;                       // 彎道結束就放開（沒集滿也放）
+    if (k.tier >= a.driftTier && Math.abs(curv) < 1 / 70) drift = false;
+    if (Math.sign(curv) === -k.drift && Math.abs(curv) > 1 / 200) drift = false;   // 下一個彎方向相反
+    if (steer * k.drift < -0.5) { a.bad += dt; if (a.bad > 0.15) drift = false; } else a.bad = 0;
+    if (Math.abs(k.d) > T.half - 0.5) drift = false;                   // 快壓到草地了
+  } else if (Math.abs(curv) > 1 / 75 && k.sp > 17 && Math.sign(steer) === Math.sign(curv) && Math.abs(steer) > 0.3 && k.air <= 0) drift = true;
+  // 道具
+  let item = false;
+  if (k.item && k.roll <= 0) {
+    a.itemT += dt;
+    const smart = R.diff.itemSmart;
+    if (a.itemT > 0.6) {
+      if (k.item === 'yarn') {
+        for (const o of R.karts) if (o !== k) { let ds = o.s - k.s; if (ds < -T.L / 2) ds += T.L; if (ds > 4 && ds < 32 && Math.abs(o.d - k.d) < 3.5 && R.rand() < smart * 0.2) item = true; }
+        if (a.itemT > 9) item = true;
+      } else if (k.item === 'catnip') {
+        for (const o of R.karts) if (o !== k) { let ds = k.s - o.s; if (ds < -T.L / 2) ds += T.L; if (ds > 2 && ds < 16 && R.rand() < smart * 0.15) item = true; }
+        if (a.itemT > 7) item = true;
+      } else if (k.item === 'rocket') { if (Math.abs(curv) < 1 / 140 && Math.abs(k.d) < T.half - 1 && k.air <= 0) item = R.rand() < 0.08 + smart * 0.1; if (a.itemT > 8) item = true; }
+      else item = a.itemT > 0.8 + R.rand() * 1.5;
+    }
+    if (item) a.itemT = 0;
+  }
+  inp.steer = steer; inp.drift = drift; inp.item = item; inp.brake = false;
+  // 落後時稍微加速、遙遙領先時稍微收手（只看人類玩家）
+  let mul = k.human ? 1 : a.skill;   // 玩家（包含完賽後自動駕駛）車速不打折
+  const H = R.karts.find(o => o.human);
+  if (H && R.mode !== 'tt') {
+    const gap = H.prog - k.prog;   // >0：電腦落後
+    mul *= 1 + clamp(gap / 160, -0.06, 0.085) * R.diff.rubber;
+  }
+  a.mul = mul;
+}
+
+// ───────────────────────── 一步模擬 ─────────────────────────
+function stepKart(R, k, dt) {
+  const T = R.T, st = stats(k), inp = k.input, D = R.diff;
+  const racing = R.t >= 0 && !k.finishedLock;
+  if (!k.human || k.auto) aiInput(R, k, dt);
+  // 倒數時：起步衝刺判定
+  if (R.t < 0) {
+    if (k.human && !k.auto) {
+      if (inp.drift && k.holdStart == null) k.holdStart = R.t;
+      if (!inp.drift) k.holdStart = null;
+    }
+    return;
+  }
+  const timers = ['boost', 'spin', 'dizzy', 'shrink', 'shield', 'hitCD', 'wallCD', 'roll', 'stall', 'hop'];
+  for (const t of timers) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
+  if (k.pend && k.roll <= 0) { k.item = k.pend; k.pend = null; R.events.push({ type: 'got', k: k.id, item: k.item }); }
+  if (k.item) k.itemHeld += dt;
+  // 道具（按下的那一刻）
+  const press = inp.item && !k.prevItem; k.prevItem = inp.item;
+  if (press && k.item && k.roll <= 0 && k.spin <= 0) useItem(R, k);
+
+  const ctrl = k.spin <= 0 && k.stall <= 0 && !k.finishedLock;
+  const onRoad = Math.abs(k.d) <= T.half + 0.35;
+  k.offroad = !onRoad && k.air <= 0;
+  // 目標速度
+  let vmax = D.vmax * st.spd * (1 + 0.008 * k.coins) * (k.ai ? k.ai.mul : 1);
+  if (k.shrink > 0) vmax *= 0.72;
+  if (k.dizzy > 0) vmax *= 0.5;
+  if (k.drift) vmax *= 0.975;
+  vmax *= clamp(1 - T.g[k.si] * 1.2, 0.85, 1.12);
+  if (k.offroad) vmax *= k.boost > 0 ? 0.9 : 0.55;
+  let target = vmax;
+  if (k.boost > 0) target = Math.max(target, D.vmax * k.boostMul * (k.offroad ? 0.85 : 1));
+  if (!ctrl) target = k.stall > 0 ? 0 : Math.min(target, 4);
+  if (inp.brake && ctrl) target = k.sp > 2 ? 0 : -7;
+  const acc = 15 * st.acc * (k.boost > 0 ? 2.6 : 1);
+  if (k.sp < target) k.sp = Math.min(target, k.sp + acc * (1 - 0.45 * Math.max(0, k.sp) / (D.vmax * 1.1)) * dt);
+  else k.sp = Math.max(target, k.sp - (inp.brake ? 30 : k.offroad ? 26 : 12) * dt);
+
+  // 轉向（左轉 = 角度變小）
+  const sf = clamp(Math.abs(k.sp) / 9, 0, 1) * (k.air > 0 ? 0.35 : 1) * (k.sp < 0 ? -1 : 1);
+  let steer = ctrl ? clamp(inp.steer, -1, 1) : 0;
+  if (k.dizzy > 0) steer = clamp(steer + Math.sin(R.t * 9 + k.id) * 0.6, -1, 1);
+  // 甩尾開始 / 結束
+  if (!k.drift && ctrl && inp.drift && Math.abs(inp.steer) > 0.22 && k.sp > 11 && k.air <= 0 && !k.driftLock) { k.drift = Math.sign(inp.steer); k.charge = 0; k.tier = 0; k.hop = 0.18; R.events.push({ type: 'drift', k: k.id }); }
+  if (!inp.drift) k.driftLock = false;
+  if (k.drift && (!inp.drift || k.sp < 8 || !ctrl)) {
+    if (ctrl && k.tier > 0) {
+      const B = [0, [0.7, 1.22], [1.1, 1.28], [1.5, 1.34]][k.tier];
+      k.boost = Math.max(k.boost, B[0]); k.boostMul = Math.max(k.boost > B[0] ? k.boostMul : 0, B[1]);
+      R.events.push({ type: 'mt', k: k.id, tier: k.tier });
+    }
+    k.drift = 0; k.charge = 0; k.tier = 0;
+  }
+  let w;
+  if (k.drift) {
+    const sd = clamp(steer * k.drift, -1, 1);
+    w = k.drift * (1.3 + 0.62 * sd) * st.hdl;
+    if (k.offroad) k.charge += dt * 0.3; else k.charge += dt * (0.85 + 0.45 * Math.abs(steer));
+    const nt = k.charge > 2.5 ? 3 : k.charge > 1.6 ? 2 : k.charge > 0.8 ? 1 : 0;
+    if (nt > k.tier) { k.tier = nt; R.events.push({ type: 'tier', k: k.id, tier: nt }); }
+  } else w = steer * 1.55 * st.hdl;
+  k.hd = wrapA(k.hd - w * sf * dt);
+  if (k.spin > 0) k.hd = wrapA(k.hd + dt * 11);
+  const grip = k.drift ? 5.2 : k.spin > 0 ? 2 : (k.offroad ? 9 : 14);
+  k.mv = wrapA(k.mv + wrapA(k.hd - k.mv) * Math.min(1, grip * dt));
+  if (k.spin > 0) k.mv = wrapA(k.mv - dt * 0);   // 打轉時行進方向不變
+
+  // 位置
+  k.x += Math.cos(k.mv) * k.sp * dt; k.z += Math.sin(k.mv) * k.sp * dt;
+  locate(T, k);
+  // 跳台
+  for (const J of T.jumps) {
+    const a = (k.prevSi - J.i + T.N) % T.N, b = (k.si - J.i + T.N) % T.N;
+    if (k.air <= 0 && a > T.N - 6 && b < 6 && k.sp > 12) { k.vy = 5.5 + 0.17 * k.sp; k.air = 0.01; R.events.push({ type: 'jump', k: k.id }); }
+  }
+  k.prevSi = k.si;
+  if (k.air > 0) { k.air += k.vy * dt; k.vy -= 25 * dt; if (k.air <= 0) { k.air = 0; k.vy = 0; R.events.push({ type: 'land', k: k.id }); } }
+  // 加速帶
+  if (k.air <= 0) for (const P of T.pads) {
+    const o = (k.si - P.i + T.N) % T.N;
+    if (o < P.len && Math.abs(k.d - P.d) < 2.4) { if (k.boost < 0.5) R.events.push({ type: 'pad', k: k.id }); k.boost = Math.max(k.boost, 0.9); k.boostMul = Math.max(k.boost > 0.9 ? k.boostMul : 0, 1.3); }
+  }
+  // 護欄
+  const lim = T.wall - 0.95;
+  if (Math.abs(k.d) > lim) {
+    const sg = Math.sign(k.d), ex = Math.abs(k.d) - lim, i = k.si;
+    k.x -= T.nx[i] * ex * sg; k.z -= T.nz[i] * ex * sg; k.d = sg * lim;
+    const ta = Math.atan2(T.tz[i], T.tx[i]);
+    const vx = Math.cos(k.mv), vz = Math.sin(k.mv), lat = vx * T.nx[i] + vz * T.nz[i];
+    if (lat * sg > 0) {
+      const fwd = vx * T.tx[i] + vz * T.tz[i] >= 0;
+      const base = fwd ? ta : wrapA(ta + Math.PI);
+      // 行進方向改成沿著護欄，再往路面內側偏一點點
+      k.mv = Math.atan2(Math.sin(base) - sg * T.nz[i] * 0.12, Math.cos(base) - sg * T.nx[i] * 0.12);
+      const hrel = wrapA(k.hd - base);
+      k.hd = wrapA(base + hrel * 0.45);
+      if (k.wallCD <= 0) k.sp *= 1 - 0.5 * Math.min(1, Math.abs(lat)); else k.sp *= 1 - 0.08 * Math.min(1, Math.abs(lat));
+      if (k.wallCD <= 0 && Math.abs(lat) > 0.15) { R.events.push({ type: 'wall', k: k.id, power: Math.abs(lat) }); k.wallCD = 0.4; }
+    }
+  }
+  k.y = T.y[k.si] + k.air;
+  // 圈數
+  if (k.prevS > T.L * 0.75 && k.s < T.L * 0.25) {
+    k.lap++;
+    if (k.lap >= 2) { const lt = R.t - k.lapStart; k.lapTimes.push(lt); R.events.push({ type: 'lap', k: k.id, lap: k.lap, time: lt }); }
+    k.lapStart = R.t;
+    if (k.lap > R.laps && !k.finished) { k.finished = true; k.finishT = R.t; R.events.push({ type: 'finish', k: k.id, time: R.t }); if (k.human) k.auto = true; }
+  } else if (k.prevS < T.L * 0.25 && k.s > T.L * 0.75) k.lap--;
+  k.prevS = k.s;
+  k.prog = (k.lap - 1) * T.L + k.s;
+}
+
+function stepRace(R, dt) {
+  const T = R.T;
+  R.frame++;
+  const wasCount = R.t < 0;
+  R.t += dt;
+  if (wasCount && R.t >= 0) {   // 起跑！
+    R.phase = 'race';
+    R.events.push({ type: 'go' });
+    for (const k of R.karts) {
+      if (k.human && !k.auto) {
+        if (k.holdStart != null && k.holdStart > -1.0) { k.boost = 1.2; k.boostMul = 1.3; R.events.push({ type: 'rocketStart', k: k.id }); }
+        else if (k.holdStart != null && k.holdStart <= -2.0) { k.stall = 0.7; R.events.push({ type: 'stall', k: k.id }); }
+        k.driftLock = true;
+      } else if (k.ai && R.rand() < 0.25 + 0.5 * (k.ai.skill - 0.85) / 0.15) { k.boost = 1.0; k.boostMul = 1.26; }
+    }
+  }
+  if (R.lightCD > 0) R.lightCD -= dt;
+  for (const k of R.karts) stepKart(R, k, dt);
+  if (R.t < 0) return;
+  // 卡丁車互撞
+  const K = R.karts;
+  for (let i = 0; i < K.length; i++) for (let j = i + 1; j < K.length; j++) {
+    const a = K[i], b = K[j];
+    const dx = b.x - a.x, dz = b.z - a.z, dd = dx * dx + dz * dz;
+    const ra = a.shrink > 0 ? 0.7 : 1.05, rb = b.shrink > 0 ? 0.7 : 1.05, r = ra + rb;
+    if (dd < r * r && dd > 1e-6 && Math.abs(a.y - b.y) < 1.8) {
+      const dist = Math.sqrt(dd), ov = r - dist, nx = dx / dist, nz = dz / dist;
+      const wa = stats(a).wt * (a.shrink > 0 ? 0.4 : 1) * (a.shield > 0 ? 1.5 : 1), wb = stats(b).wt * (b.shrink > 0 ? 0.4 : 1) * (b.shield > 0 ? 1.5 : 1);
+      const fa = wb / (wa + wb), fb = wa / (wa + wb);
+      a.x -= nx * ov * fa; a.z -= nz * ov * fa; b.x += nx * ov * fb; b.z += nz * ov * fb;
+      // 被縮小的車會被大車壓扁
+      if (a.shrink > 0 && b.shrink <= 0) hit(R, a, 'squash'); else if (b.shrink > 0 && a.shrink <= 0) hit(R, b, 'squash');
+      const rel = (Math.cos(b.mv) * b.sp - Math.cos(a.mv) * a.sp) * nx + (Math.sin(b.mv) * b.sp - Math.sin(a.mv) * a.sp) * nz;
+      if (rel < -1) { a.sp *= 1 - 0.06 * fa; b.sp *= 1 - 0.06 * fb; if (!a.bumpCD || a.bumpCD < R.t) { R.events.push({ type: 'bump', k: a.id, o: b.id }); a.bumpCD = R.t + 0.5; } }
+      locate(T, a); locate(T, b);
+    }
+  }
+  // 道具箱
+  for (const B of R.boxes) {
+    if (B.respawn > 0) { B.respawn -= dt; continue; }
+    for (const k of K) {
+      if ((k.x - B.x) ** 2 + (k.z - B.z) ** 2 < 2.0 * 2.0 && Math.abs(k.y - B.y) < 2.5) {
+        B.respawn = 2.5; R.events.push({ type: 'box', k: k.id, x: B.x, y: B.y, z: B.z });
+        if (!k.item && !k.pend) { k.pend = rollItem(R, k); k.roll = 1.1; if (k.ai) k.ai.itemT = 0; }
+        break;
+      }
+    }
+  }
+  // 小魚乾
+  for (const C of R.coins) {
+    if (C.respawn > 0) { C.respawn -= dt; continue; }
+    for (const k of K) if ((k.x - C.x) ** 2 + (k.z - C.z) ** 2 < 1.6 * 1.6 && Math.abs(k.y - C.y) < 2.5) {
+      C.respawn = 9; if (k.coins < 10) k.coins++; R.events.push({ type: 'coin', k: k.id }); break;
+    }
+  }
+  // 毛線球
+  for (let i = R.proj.length - 1; i >= 0; i--) {
+    const P = R.proj[i];
+    P.t += dt; P.life -= dt; P.s += P.v * dt; P.roll += P.v * dt;
+    let best = null, bd = 40;
+    for (const k of K) {
+      if (k.id === P.owner && P.t < 1.5) continue;
+      let ds = k.s - P.s; ds = ((ds % T.L) + T.L * 1.5) % T.L - T.L / 2;
+      if (ds > 0 && ds < bd && Math.abs(k.d - P.d) < 9) { bd = ds; best = k; }
+    }
+    if (best) P.d += clamp(best.d - P.d, -9 * dt, 9 * dt);
+    P.d = clamp(P.d, -(T.wall - 0.6), T.wall - 0.6);
+    const p = sampleAt(T, P.s, P.d); P.x = p.x; P.z = p.z; P.y = p.y;
+    let gone = P.life <= 0;
+    for (const k of K) {
+      if (k.id === P.owner && P.t < 0.4) continue;
+      if ((k.x - P.x) ** 2 + (k.z - P.z) ** 2 < 1.7 * 1.7 && Math.abs(k.y - P.y) < 2) { hit(R, k, 'yarn'); gone = true; break; }
+    }
+    if (gone) { R.events.push({ type: 'pop', x: P.x, y: P.y, z: P.z, item: 'yarn' }); R.proj.splice(i, 1); }
+  }
+  // 貓薄荷
+  for (let i = R.clouds.length - 1; i >= 0; i--) {
+    const C = R.clouds[i]; C.t += dt; C.life -= dt;
+    let gone = C.life <= 0;
+    for (const k of K) {
+      if (k.id === C.owner && C.t < 0.8) continue;
+      if ((k.x - C.x) ** 2 + (k.z - C.z) ** 2 < (C.r + 0.8) ** 2 && Math.abs(k.y - C.y) < 2.5) { hit(R, k, 'cloud'); gone = true; break; }
+    }
+    if (gone) { R.events.push({ type: 'pop', x: C.x, y: C.y, z: C.z, item: 'catnip' }); R.clouds.splice(i, 1); }
+  }
+  // 名次
+  const order = K.slice().sort((a, b) => (a.finished && b.finished) ? a.finishT - b.finishT : a.finished ? -1 : b.finished ? 1 : b.prog - a.prog);
+  order.forEach((k, i) => { k.rank = i; });
+  // 結束判定
+  const humans = K.filter(k => k.human);
+  if (R.phase === 'race' && (humans.length ? humans.every(k => k.finished) : K.every(k => k.finished))) { R.phase = 'done'; R.doneT = R.t; }
+}
+
+// 比賽結束時還沒跑完的車：用剩下距離估算完成時間
+function results(R) {
+  const T = R.T, total = R.laps * T.L;
+  const rows = R.karts.map(k => {
+    let time = k.finishT;
+    if (!k.finished) { const remain = Math.max(0, total - k.prog), v = Math.max(15, R.diff.vmax * 0.85); time = R.t + remain / v; }
+    return { id: k.id, ch: k.ch, human: k.human, time, finished: k.finished, laps: k.lapTimes.slice() };
+  });
+  rows.sort((a, b) => a.time - b.time);
+  rows.forEach((r, i) => { r.pos = i; r.pts = POINTS[i] || 0; });
+  return rows;
+}
+
+const API = { CHARS, CHAR, DIFFS, ITEMS, POINTS, LAPS, buildTrack, sampleAt, createRace, stepRace, results, clamp, lerp, wrapA, rng };
+root.KartCore = API;
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof window !== 'undefined' ? window : globalThis);
