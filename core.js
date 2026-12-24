@@ -25,6 +25,38 @@ const CHARS = [
 ];
 const CHAR = Object.fromEntries(CHARS.map(c => [c.id, c]));
 
+// ───────────────────────── 改裝零件（用小魚乾買） ─────────────────────────
+// 車身、輪胎會稍微改變能力（加加減減，不會差太多）；顏色、配件只改外觀
+const BODIES = [
+  { id: 'std', name: '標準卡丁車', icon: '🏎️', price: 0, desc: '什麼都剛剛好', spd: 0, acc: 0, hdl: 0, wt: 0 },
+  { id: 'sport', name: '流線跑車', icon: '🚀', price: 120, desc: '極速比較高，起步慢一點', spd: 0.02, acc: -0.05, hdl: -0.02, wt: 0.03 },
+  { id: 'tub', name: '浴缸車', icon: '🛁', price: 100, desc: '又重又穩，撞人不怕', spd: -0.005, acc: -0.025, hdl: -0.03, wt: 0.25 },
+  { id: 'box', name: '紙箱車', icon: '📦', price: 80, desc: '很輕，起步快又好轉彎', spd: -0.015, acc: 0.07, hdl: 0.04, wt: -0.18 },
+];
+const WHEELS = [
+  { id: 'std', name: '標準輪', icon: '⚫', price: 0, desc: '一般的輪胎', spd: 0, acc: 0, hdl: 0, off: 0 },
+  { id: 'big', name: '越野大輪', icon: '🛞', price: 90, desc: '草地、沙地比較不會變慢', spd: -0.01, acc: 0, hdl: -0.02, off: 0.15 },
+  { id: 'donut', name: '甜甜圈輪', icon: '🍩', price: 70, desc: '加速和轉彎更靈活', spd: -0.015, acc: 0.04, hdl: 0.035, off: -0.03 },
+];
+const COLORS = [
+  { id: 'auto', name: '角色色', price: 0 }, { id: '#ff4d5e', name: '番茄紅', price: 20 }, { id: '#ff9f1c', name: '橘子橘', price: 20 },
+  { id: '#ffd43b', name: '檸檬黃', price: 20 }, { id: '#51cf66', name: '抹茶綠', price: 20 }, { id: '#22b8cf', name: '海水藍', price: 20 },
+  { id: '#4263eb', name: '夜空藍', price: 20 }, { id: '#9775fa', name: '葡萄紫', price: 20 }, { id: '#f783ac', name: '草莓粉', price: 20 },
+  { id: '#f8f9fa', name: '牛奶白', price: 20 }, { id: '#343a40', name: '黑芝麻', price: 30 }, { id: 'gold', name: '閃亮金', price: 150 },
+];
+const ACCS = [
+  { id: 'none', name: '不戴', icon: '➖', price: 0 }, { id: 'bow', name: '蝴蝶結', icon: '🎀', price: 40 }, { id: 'shades', name: '墨鏡', icon: '🕶️', price: 50 },
+  { id: 'scarf', name: '飛行圍巾', icon: '🧣', price: 50 }, { id: 'flag', name: '車尾小旗', icon: '🚩', price: 30 }, { id: 'helmet', name: '安全帽', icon: '⛑️', price: 60 },
+  { id: 'antenna', name: '外星觸角', icon: '👽', price: 80 }, { id: 'wings', name: '天使翅膀', icon: '🪽', price: 120 }, { id: 'crown', name: '皇冠', icon: '👑', price: 150 },
+];
+const byId = a => Object.fromEntries(a.map(p => [p.id, p]));
+const BODY = byId(BODIES), WHEEL = byId(WHEELS);
+// 角色 + 車身 + 輪胎 → 實際能力
+function kartStats(charId, build) {
+  const c = CHAR[charId], b = BODY[build && build.body] || BODY.std, w = WHEEL[build && build.wheel] || WHEEL.std;
+  return { spd: c.spd + b.spd + w.spd, acc: c.acc + b.acc + w.acc, hdl: c.hdl + b.hdl + w.hdl, wt: Math.max(0.5, c.wt + b.wt), off: 0.55 + w.off };
+}
+
 // 難度：極速（公尺/秒）與電腦實力
 const DIFFS = [
   { id: 'easy', name: '輕鬆', vmax: 26, ai: [0.86, 0.93], rubber: 0.6, drift: 1, itemSmart: 0.5 },
@@ -99,7 +131,54 @@ function buildTrack(def) {
   T.jumps = (F.jumps || []).map(f => ({ i: at(f) }));
   T.boxRows = (F.boxes || []).map(f => at(f));
   T.coinRows = (F.coins || []).map(([f, d, n]) => ({ i: at(f), d: d || 0, n: n || 5 }));
+  T.grav = def.grav || 1;   // 太空站：低重力
+  T.cuts = (def.cuts || []).map(c => buildCut(T, c));
   return T;
+}
+// 捷徑：從主賽道某一側的缺口岔出去，抄近路後再接回來
+// cut：{ f1, f2 起點/終點（一圈的比例，f1 < f2）, side 1=左 -1=右, w 路寬, out 離主賽道多遠, run 岔出去要幾公尺, via [[x,z]] 中間經過的點, rough 路面減速 }
+function buildCut(T, c) {
+  const N = T.N, side = c.side, hb = (c.w || 7) / 2, run = c.run || 16;
+  const i1 = T.at(c.f1), i2 = T.at(c.f2);
+  const out = T.wall + hb + (c.out == null ? 2 : c.out);
+  const P = (i, d) => { i = ((i % N) + N) % N; return { x: T.x[i] + T.nx[i] * d, z: T.z[i] + T.nz[i] * d, y: 0 }; };
+  const pts = [P(i1, side * (T.half - 1.5)), P(i1 + run, side * out)];
+  for (const v of (c.via || [])) pts.push({ x: v[0], z: v[1], y: 0 });
+  pts.push(P(i2 - run, side * out), P(i2, side * (T.half - 1.5)));
+  // 開放的 Catmull-Rom（兩端外插一個點）
+  const n = pts.length, ext = [{ x: 2 * pts[0].x - pts[1].x, z: 2 * pts[0].z - pts[1].z, y: 0 }, ...pts, { x: 2 * pts[n - 1].x - pts[n - 2].x, z: 2 * pts[n - 1].z - pts[n - 2].z, y: 0 }];
+  const raw = [];
+  for (let s = 1; s < ext.length - 2; s++) {
+    const steps = Math.max(8, Math.ceil(Math.hypot(ext[s + 1].x - ext[s].x, ext[s + 1].z - ext[s].z) / 0.4));
+    for (let k = 0; k < steps; k++) raw.push(crPoint(ext[s - 1], ext[s], ext[s + 1], ext[s + 2], k / steps));
+  }
+  raw.push(pts[n - 1]);
+  const cum = [0]; for (let i = 1; i < raw.length; i++) cum.push(cum[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].z - raw[i - 1].z));
+  const L = cum[cum.length - 1], M = Math.max(2, Math.round(L)) + 1, st = L / (M - 1);
+  const X = new Float32Array(M), Z = new Float32Array(M), Y = new Float32Array(M), TX = new Float32Array(M), TZ = new Float32Array(M), NX = new Float32Array(M), NZ = new Float32Array(M);
+  let r = 0;
+  const y1 = T.y[i1], y2 = T.y[i2];
+  for (let i = 0; i < M; i++) {
+    const s = Math.min(L, i * st); while (r < raw.length - 2 && cum[r + 1] < s) r++;
+    const w = (s - cum[r]) / ((cum[r + 1] - cum[r]) || 1);
+    X[i] = lerp(raw[r].x, raw[r + 1].x, w); Z[i] = lerp(raw[r].z, raw[r + 1].z, w);
+    const u = s / L, e = u * u * (3 - 2 * u); Y[i] = lerp(y1, y2, e);
+  }
+  for (let i = 0; i < M; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(M - 1, i + 1);
+    let tx = X[b] - X[a], tz = Z[b] - Z[a]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+    TX[i] = tx; TZ[i] = tz; NX[i] = tz; NZ[i] = -tx;
+  }
+  const Cu = { i1, i2, s1: i1 * T.step, s2: i2 * T.step, side, half: hb, run, rough: c.rough || 0.8, coins: c.coins == null ? 4 : c.coins, n: M, L, step: st, x: X, z: Z, y: Y, tx: TX, tz: TZ, nx: NX, nz: NZ, entry: new Set(), gap: new Set() };
+  // 護欄缺口：主賽道護欄跟捷徑路面重疊的地方
+  const near = (px, pz, lim) => { for (let j = 0; j < M; j++) { const dx = px - X[j], dz = pz - Z[j]; if (dx * dx + dz * dz < lim * lim) return true; } return false; };
+  for (const [a, b, isEntry] of [[i1 - 6, i1 + run + 14, true], [i2 - run - 14, i2 + 6, false]]) {
+    for (let i = a; i <= b; i++) {
+      const m = ((i % N) + N) % N, p = P(m, side * (T.wall + 0.15));
+      if (near(p.x, p.z, hb + 0.6)) { Cu.gap.add(m); if (isEntry) Cu.entry.add(m); }
+    }
+  }
+  return Cu;
 }
 function sampleAt(T, s, d) {   // s：公尺（可以超出範圍），d：往左偏移
   const N = T.N; let f = s / T.step; f = ((f % N) + N) % N;
@@ -110,7 +189,7 @@ function sampleAt(T, s, d) {   // s：公尺（可以超出範圍），d：往�
 }
 
 // ───────────────────────── 卡丁車 ─────────────────────────
-function makeKart(R, id, charId, human, slot) {
+function makeKart(R, id, charId, human, slot, build) {
   const T = R.T, ch = CHAR[charId];
   const row = Math.floor(slot / 2), side = slot % 2 ? -1 : 1;
   const s = T.L - 7 - row * 6.5 - (slot % 2) * 2.5, d = side * 3.2;
@@ -123,18 +202,18 @@ function makeKart(R, id, charId, human, slot) {
     drift: 0, charge: 0, tier: 0, boost: 0, boostMul: 1, spin: 0, dizzy: 0, shrink: 0, shield: 0, coins: 0,
     item: null, roll: 0, pend: null, stock: 0, itemHeld: 0, hitCD: 0, wallCD: 0, rank: slot, offroad: false,
     input: { steer: 0, drift: false, item: false, brake: false }, prevItem: false, holdStart: null, stall: 0,
-    ai: null, hop: 0,
+    ai: null, hop: 0, build: build || null, st: kartStats(charId, build), br: -1, bi: 0, bu: 0, bd: 0,
   };
   if (!human) {
     const D = R.diff, rr = R.rand;
     k.ai = {
       skill: lerp(D.ai[0], D.ai[1], rr()), lane: (rr() - 0.5) * 3, lineSkill: 0.7 + rr() * 0.3,
-      noise: 0, noiseT: 0, itemT: 0, driftTier: Math.min(3, D.drift + (rr() < 0.3 ? 1 : 0)), mul: 1, bad: 0,
+      noise: 0, noiseT: 0, itemT: 0, driftTier: Math.min(3, D.drift + (rr() < 0.3 ? 1 : 0)), mul: 1, bad: 0, cutPlan: [], cutTake: [],
     };
   }
   return k;
 }
-function stats(k) { return CHAR[k.ch]; }
+function stats(k) { return k.st; }
 
 // ───────────────────────── 比賽 ─────────────────────────
 function createRace(cfg) {
@@ -150,7 +229,7 @@ function createRace(cfg) {
   chars.forEach((c, i) => {
     const human = i === cfg.human; let slot;
     if (human) slot = hs; else { if (next === hs) next++; slot = next++; }
-    R.karts.push(makeKart(R, i, c, human, slot));
+    R.karts.push(makeKart(R, i, c, human, slot, cfg.builds && cfg.builds[i]));
   });
   if (R.mode !== 'tt') {
     for (const i of T.boxRows) for (const d of [-4.2, 0, 4.2]) { const p = sampleAt(T, i * T.step, d); R.boxes.push({ x: p.x, z: p.z, y: p.y, d, respawn: 0, spin: R.rand() * TAU }); }
@@ -158,6 +237,8 @@ function createRace(cfg) {
     for (const k of R.karts) { k.item = 'rocket'; k.stock = 3; }
   }
   for (const c of T.coinRows) for (let j = 0; j < c.n; j++) { const p = sampleAt(T, c.i * T.step + j * 4, c.d); R.coins.push({ x: p.x, z: p.z, y: p.y, respawn: 0 }); }
+  // 捷徑中間的小魚乾（獎勵走捷徑）
+  for (const Cu of T.cuts) for (let j = 0; j < Cu.coins; j++) { const b = Math.round(Cu.n / 2 + (j - (Cu.coins - 1) / 2) * 4); R.coins.push({ x: Cu.x[b], z: Cu.z[b], y: Cu.y[b], respawn: 0 }); }
   return R;
 }
 function locate(T, k, full) {
@@ -169,6 +250,54 @@ function locate(T, k, full) {
   let s = best * T.step + dx * T.tx[best] + dz * T.tz[best];
   if (s < 0) s += T.L; else if (s >= T.L) s -= T.L;
   k.s = s; k.d = dx * T.nx[best] + dz * T.nz[best];
+}
+// 在捷徑上：bu 沿著捷徑走了幾公尺、bd 左右偏移；進度換算回主賽道
+function locateCut(T, Cu, k) {
+  let best = k.bi, bd = 1e18;
+  for (let o = -10; o <= 10; o++) { const j = k.bi + o; if (j < 0 || j >= Cu.n) continue; const dx = k.x - Cu.x[j], dz = k.z - Cu.z[j], dd = dx * dx + dz * dz; if (dd < bd) { bd = dd; best = j; } }
+  k.bi = best;
+  const dx = k.x - Cu.x[best], dz = k.z - Cu.z[best];
+  k.bu = best * Cu.step + dx * Cu.tx[best] + dz * Cu.tz[best];
+  k.bd = dx * Cu.nx[best] + dz * Cu.nz[best];
+  k.s = Cu.s1 + (Cu.s2 - Cu.s1) * clamp(k.bu / Cu.L, 0, 1);
+  k.si = Math.min(T.N - 1, Math.round(k.s / T.step));
+  k.d = Cu.side * (T.wall + 6);   // 不在主賽道上（毛線球、電腦閃車用）
+}
+function relocate(T, k) { if (k.br >= 0) locateCut(T, T.cuts[k.br], k); else locate(T, k); }
+// 從主賽道開進捷徑
+function tryEnterCut(R, k) {
+  const T = R.T;
+  for (let c = 0; c < T.cuts.length; c++) {
+    const Cu = T.cuts[c], rel = (k.si - Cu.i1 + T.N) % T.N;
+    if (rel > Cu.run + 14 || k.d * Cu.side < T.half + 0.2) continue;
+    let best = -1, bd = 1e18;
+    for (let j = 0; j < Math.min(Cu.n, Cu.run + 24); j++) { const dx = k.x - Cu.x[j], dz = k.z - Cu.z[j], dd = dx * dx + dz * dz; if (dd < bd) { bd = dd; best = j; } }
+    const lat = (k.x - Cu.x[best]) * Cu.nx[best] + (k.z - Cu.z[best]) * Cu.nz[best];
+    if (Math.abs(lat) > Cu.half + 0.2) continue;
+    k.br = c; k.bi = best; locateCut(T, Cu, k);
+    R.events.push({ type: 'cut', k: k.id });
+    return true;
+  }
+  return false;
+}
+// 撞到護欄：沿著護欄滑，回傳新的偏移量
+function wallHit(R, k, d, lim, tx, tz, nx, nz) {
+  if (Math.abs(d) <= lim) return d;
+  const sg = Math.sign(d), ex = Math.abs(d) - lim;
+  k.x -= nx * ex * sg; k.z -= nz * ex * sg;
+  const ta = Math.atan2(tz, tx);
+  const vx = Math.cos(k.mv), vz = Math.sin(k.mv), lat = vx * nx + vz * nz;
+  if (lat * sg > 0) {
+    const fwd = vx * tx + vz * tz >= 0;
+    const base = fwd ? ta : wrapA(ta + Math.PI);
+    // 行進方向改成沿著護欄，再往路面內側偏一點點
+    k.mv = Math.atan2(Math.sin(base) - sg * nz * 0.12, Math.cos(base) - sg * nx * 0.12);
+    const hrel = wrapA(k.hd - base);
+    k.hd = wrapA(base + hrel * 0.45);
+    if (k.wallCD <= 0) k.sp *= 1 - 0.5 * Math.min(1, Math.abs(lat)); else k.sp *= 1 - 0.08 * Math.min(1, Math.abs(lat));
+    if (k.wallCD <= 0 && Math.abs(lat) > 0.15) { R.events.push({ type: 'wall', k: k.id, power: Math.abs(lat) }); k.wallCD = 0.4; }
+  }
+  return sg * lim;
 }
 
 function rollItem(R, k) {
@@ -230,6 +359,20 @@ function aiInput(R, k, dt) {
   const j = (k.si + la) % N;
   let curv = 0; for (let o = 4; o <= 40; o += 4) curv += T.k[(k.si + o) % N]; curv /= 10;
   let td = T.line[j] * a.lineSkill + a.lane * (1 - Math.min(1, Math.abs(curv) * 40));
+  // 捷徑：快到岔路口時決定要不要走（有魚乾火箭一定走）
+  let cutPt = null;
+  if (k.br >= 0) { const B = T.cuts[k.br], jb = Math.min(B.n - 1, k.bi + la); cutPt = [B.x[jb], B.z[jb]]; curv = 0; }
+  else for (let c = 0; c < T.cuts.length; c++) {
+    const B = T.cuts[c], ahead = (B.i1 - k.si + N) % N, rel = ahead > N / 2 ? ahead - N : ahead;   // rel>0：還沒到
+    if (rel > 0 && rel < 90 && a.cutPlan[c] !== k.lap) {
+      a.cutPlan[c] = k.lap;
+      const rocket = k.item === 'rocket' && k.roll <= 0;
+      a.cutTake[c] = R.mode === 'tt' ? rocket : (rocket || R.rand() < clamp(0.1 + (a.skill - 0.86) * 3, 0.05, 0.5));
+    }
+    if (!a.cutTake[c] || a.cutPlan[c] !== k.lap) continue;
+    if (rel > 0 && rel < 40) td = B.side * (T.half - 1.4);                    // 先靠到那一側
+    if (-rel + la >= 3 && -rel < B.run + 14) { const jb = Math.min(B.n - 1, -rel + la); cutPt = [B.x[jb], B.z[jb]]; }
+  }
   // 閃開前面的車和煙霧
   for (const o of R.karts) {
     if (o === k) continue;
@@ -241,7 +384,7 @@ function aiInput(R, k, dt) {
     if (f > 0 && f < 22 && Math.hypot(dx, dz) < 24) { const lat = -dx * Math.sin(k.hd) + dz * Math.cos(k.hd); if (Math.abs(lat) < 3.5) td += lat > 0 ? 3.5 : -3.5; }
   }
   td = clamp(td, -(T.half - 1.3), T.half - 1.3);
-  const px = T.x[j] + T.nx[j] * td, pz = T.z[j] + T.nz[j] * td;
+  const px = cutPt ? cutPt[0] : T.x[j] + T.nx[j] * td, pz = cutPt ? cutPt[1] : T.z[j] + T.nz[j] * td;
   const want = Math.atan2(pz - k.z, px - k.x);
   const diff = wrapA(want - k.hd);   // >0：目標在右邊
   a.noiseT -= dt; if (a.noiseT <= 0) { a.noiseT = 0.4 + R.rand() * 0.8; a.noise = (R.rand() - 0.5) * (a.noiseAmp != null ? a.noiseAmp : 0.5 * (1.05 - a.skill)); }
@@ -255,7 +398,7 @@ function aiInput(R, k, dt) {
     if (Math.sign(curv) === -k.drift && Math.abs(curv) > 1 / 200) drift = false;   // 下一個彎方向相反
     if (steer * k.drift < -0.5) { a.bad += dt; if (a.bad > 0.15) drift = false; } else a.bad = 0;
     if (Math.abs(k.d) > T.half - 0.5) drift = false;                   // 快壓到草地了
-  } else if (Math.abs(curv) > 1 / 75 && k.sp > 17 && Math.sign(steer) === Math.sign(curv) && Math.abs(steer) > 0.3 && k.air <= 0) drift = true;
+  } else if (!cutPt && Math.abs(curv) > 1 / 75 && k.sp > 17 && Math.sign(steer) === Math.sign(curv) && Math.abs(steer) > 0.3 && k.air <= 0) drift = true;
   // 道具
   let item = false;
   if (k.item && k.roll <= 0) {
@@ -268,7 +411,7 @@ function aiInput(R, k, dt) {
       } else if (k.item === 'catnip') {
         for (const o of R.karts) if (o !== k) { let ds = k.s - o.s; if (ds < -T.L / 2) ds += T.L; if (ds > 2 && ds < 16 && R.rand() < smart * 0.15) item = true; }
         if (a.itemT > 7) item = true;
-      } else if (k.item === 'rocket') { if (Math.abs(curv) < 1 / 140 && Math.abs(k.d) < T.half - 1 && k.air <= 0) item = R.rand() < 0.08 + smart * 0.1; if (a.itemT > 8) item = true; }
+      } else if (k.item === 'rocket') { if (k.br >= 0 && k.boost < 0.3) item = true; if (Math.abs(curv) < 1 / 140 && Math.abs(k.d) < T.half - 1 && k.air <= 0) item = R.rand() < 0.08 + smart * 0.1; if (a.itemT > 8) item = true; }
       else item = a.itemT > 0.8 + R.rand() * 1.5;
     }
     if (item) a.itemT = 0;
@@ -306,15 +449,17 @@ function stepKart(R, k, dt) {
   if (press && k.item && k.roll <= 0 && k.spin <= 0) useItem(R, k);
 
   const ctrl = k.spin <= 0 && k.stall <= 0 && !k.finishedLock;
-  const onRoad = Math.abs(k.d) <= T.half + 0.35;
+  const Cu = k.br >= 0 ? T.cuts[k.br] : null;
+  const onRoad = Cu ? Math.abs(k.bd) <= Cu.half + 0.35 : Math.abs(k.d) <= T.half + 0.35;
   k.offroad = !onRoad && k.air <= 0;
   // 目標速度
   let vmax = D.vmax * st.spd * (1 + 0.008 * k.coins) * (k.ai ? k.ai.mul : 1);
   if (k.shrink > 0) vmax *= 0.72;
   if (k.dizzy > 0) vmax *= 0.5;
   if (k.drift) vmax *= 0.975;
-  vmax *= clamp(1 - T.g[k.si] * 1.2, 0.85, 1.12);
-  if (k.offroad) vmax *= k.boost > 0 ? 0.9 : 0.55;
+  if (!Cu) vmax *= clamp(1 - T.g[k.si] * 1.2, 0.85, 1.12);
+  else if (k.air <= 0 && k.boost <= 0) vmax *= Cu.rough + (st.off - 0.55) * 0.5;   // 捷徑路面比較顛
+  if (k.offroad) vmax *= k.boost > 0 ? 0.9 : st.off;
   let target = vmax;
   if (k.boost > 0) target = Math.max(target, D.vmax * k.boostMul * (k.offroad ? 0.85 : 1));
   if (!ctrl) target = k.stall > 0 ? 0 : Math.min(target, 4);
@@ -354,38 +499,34 @@ function stepKart(R, k, dt) {
 
   // 位置
   k.x += Math.cos(k.mv) * k.sp * dt; k.z += Math.sin(k.mv) * k.sp * dt;
-  locate(T, k);
-  // 跳台
-  for (const J of T.jumps) {
+  if (k.br >= 0) {
+    const B = T.cuts[k.br];
+    locateCut(T, B, k);
+    if (k.bu >= B.L - 1.2) { k.br = -1; k.si = B.i2; locate(T, k); }          // 接回主賽道
+    else if (k.bu < 0.3) { k.br = -1; k.si = B.i1; locate(T, k); }           // 倒車退出去
+  } else { locate(T, k); if (T.cuts.length) tryEnterCut(R, k); }
+  // 跳台（捷徑上沒有）
+  if (k.br < 0) for (const J of T.jumps) {
     const a = (k.prevSi - J.i + T.N) % T.N, b = (k.si - J.i + T.N) % T.N;
-    if (k.air <= 0 && a > T.N - 6 && b < 6 && k.sp > 12) { k.vy = 5.5 + 0.17 * k.sp; k.air = 0.01; R.events.push({ type: 'jump', k: k.id }); }
+    if (k.air <= 0 && a > T.N - 6 && b < 6 && k.sp > 12) { k.vy = (5.5 + 0.17 * k.sp) * (T.grav < 1 ? 0.8 : 1); k.air = 0.01; R.events.push({ type: 'jump', k: k.id }); }
   }
   k.prevSi = k.si;
-  if (k.air > 0) { k.air += k.vy * dt; k.vy -= 25 * dt; if (k.air <= 0) { k.air = 0; k.vy = 0; R.events.push({ type: 'land', k: k.id }); } }
+  if (k.air > 0) { k.air += k.vy * dt; k.vy -= 25 * T.grav * dt; if (k.air <= 0) { k.air = 0; k.vy = 0; R.events.push({ type: 'land', k: k.id }); } }
   // 加速帶
-  if (k.air <= 0) for (const P of T.pads) {
+  if (k.air <= 0 && k.br < 0) for (const P of T.pads) {
     const o = (k.si - P.i + T.N) % T.N;
     if (o < P.len && Math.abs(k.d - P.d) < 2.4) { if (k.boost < 0.5) R.events.push({ type: 'pad', k: k.id }); k.boost = Math.max(k.boost, 0.9); k.boostMul = Math.max(k.boost > 0.9 ? k.boostMul : 0, 1.3); }
   }
   // 護欄
-  const lim = T.wall - 0.95;
-  if (Math.abs(k.d) > lim) {
-    const sg = Math.sign(k.d), ex = Math.abs(k.d) - lim, i = k.si;
-    k.x -= T.nx[i] * ex * sg; k.z -= T.nz[i] * ex * sg; k.d = sg * lim;
-    const ta = Math.atan2(T.tz[i], T.tx[i]);
-    const vx = Math.cos(k.mv), vz = Math.sin(k.mv), lat = vx * T.nx[i] + vz * T.nz[i];
-    if (lat * sg > 0) {
-      const fwd = vx * T.tx[i] + vz * T.tz[i] >= 0;
-      const base = fwd ? ta : wrapA(ta + Math.PI);
-      // 行進方向改成沿著護欄，再往路面內側偏一點點
-      k.mv = Math.atan2(Math.sin(base) - sg * T.nz[i] * 0.12, Math.cos(base) - sg * T.nx[i] * 0.12);
-      const hrel = wrapA(k.hd - base);
-      k.hd = wrapA(base + hrel * 0.45);
-      if (k.wallCD <= 0) k.sp *= 1 - 0.5 * Math.min(1, Math.abs(lat)); else k.sp *= 1 - 0.08 * Math.min(1, Math.abs(lat));
-      if (k.wallCD <= 0 && Math.abs(lat) > 0.15) { R.events.push({ type: 'wall', k: k.id, power: Math.abs(lat) }); k.wallCD = 0.4; }
-    }
+  if (k.br >= 0) {
+    const B = T.cuts[k.br], i = k.bi;
+    if (k.bu > 2 && k.bu < B.L - 2) k.bd = wallHit(R, k, k.bd, B.half + 0.5, B.tx[i], B.tz[i], B.nx[i], B.nz[i]);
+    k.y = B.y[k.bi] + k.air;
+  } else {
+    const i = k.si;
+    k.d = wallHit(R, k, k.d, T.wall - 0.95, T.tx[i], T.tz[i], T.nx[i], T.nz[i]);
+    k.y = T.y[k.si] + k.air;
   }
-  k.y = T.y[k.si] + k.air;
   // 圈數
   if (k.prevS > T.L * 0.75 && k.s < T.L * 0.25) {
     k.lap++;
@@ -431,7 +572,7 @@ function stepRace(R, dt) {
       if (a.shrink > 0 && b.shrink <= 0) hit(R, a, 'squash'); else if (b.shrink > 0 && a.shrink <= 0) hit(R, b, 'squash');
       const rel = (Math.cos(b.mv) * b.sp - Math.cos(a.mv) * a.sp) * nx + (Math.sin(b.mv) * b.sp - Math.sin(a.mv) * a.sp) * nz;
       if (rel < -1) { a.sp *= 1 - 0.06 * fa; b.sp *= 1 - 0.06 * fb; if (!a.bumpCD || a.bumpCD < R.t) { R.events.push({ type: 'bump', k: a.id, o: b.id }); a.bumpCD = R.t + 0.5; } }
-      locate(T, a); locate(T, b);
+      relocate(T, a); relocate(T, b);
     }
   }
   // 道具箱
@@ -503,7 +644,7 @@ function results(R) {
   return rows;
 }
 
-const API = { CHARS, CHAR, DIFFS, ITEMS, POINTS, LAPS, buildTrack, sampleAt, createRace, stepRace, results, clamp, lerp, wrapA, rng };
+const API = { CHARS, CHAR, BODIES, WHEELS, COLORS, ACCS, BODY, WHEEL, kartStats, DIFFS, ITEMS, POINTS, LAPS, buildTrack, sampleAt, createRace, stepRace, results, clamp, lerp, wrapA, rng };
 root.KartCore = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

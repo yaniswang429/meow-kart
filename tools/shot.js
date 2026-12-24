@@ -35,7 +35,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sleep(900);
     await p.screenshot({ path: path.join(outDir, `${id}-count.png`) });
     // 快轉：讓玩家車由電腦代開，跑一段時間後截圖
-    await p.evaluate(() => { const R = MK.App.R; R.karts[0].auto = true; R.karts[0].ai = { skill: 0.97, lane: 0, lineSkill: 0.9, noise: 0, noiseT: 0, itemT: 0, driftTier: 2, mul: 1, bad: 0 }; for (let n = 0; n < 60 * 14; n++) { MK.C.stepRace(R, 1 / 60); R.events.length = 0; } });
+    await p.evaluate(() => { const R = MK.App.R; R.karts[0].auto = true; R.karts[0].ai = Object.assign({}, R.karts[R.karts.length - 1].ai, { skill: 0.97, lane: 0, lineSkill: 0.9, noise: 0, noiseT: 0, itemT: 0, driftTier: 2, mul: 1, bad: 0, cutPlan: [], cutTake: [] }); for (let n = 0; n < 60 * 14; n++) { MK.C.stepRace(R, 1 / 60); R.events.length = 0; } });
     await sleep(700);
     await p.screenshot({ path: path.join(outDir, `${id}-race.png`) });
     const st = await p.evaluate(() => MK.RND().stats());

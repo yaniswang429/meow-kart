@@ -20,14 +20,31 @@ const built = TRACKS.map(def => {
     if (dist < minGap) { minGap = dist; gapAt = [i, j]; }
   }
   let maxG = 0; for (let i = 0; i < T.N; i++) maxG = Math.max(maxG, Math.abs(T.g[i]));
-  const ok = minGap >= need && 1 / maxK >= 11 && T.L >= 700 && T.L <= 1500 && maxG < 0.2;
+  // 捷徑：中段要離主賽道夠遠（兩邊護欄不重疊）、要真的比較近、兩端都有護欄缺口
+  const cutTxt = [];
+  let cutOk = true;
+  for (const Cu of T.cuts) {
+    let minD = 1e9, maxCk = 0;
+    for (let j = 0; j < Cu.n; j++) {
+      const u = j * Cu.step;
+      if (j > 1 && j < Cu.n - 2) { const a1 = Math.atan2(Cu.tz[j + 1], Cu.tx[j + 1]), a0 = Math.atan2(Cu.tz[j - 1], Cu.tx[j - 1]); maxCk = Math.max(maxCk, Math.abs(C.wrapA(a1 - a0)) / (2 * Cu.step)); }
+      if (u < Cu.run + 4 || u > Cu.L - Cu.run - 4) continue;
+      for (let i = 0; i < T.N; i++) { const dd = Math.hypot(Cu.x[j] - T.x[i], Cu.z[j] - T.z[i]); if (dd < minD && Math.abs(Cu.y[j] - T.y[i]) < 7) minD = dd; }
+    }
+    const needC = T.wall + Cu.half + 1, ratio = Cu.L / (Cu.s2 - Cu.s1);
+    const entryN = [...Cu.gap].filter(i => Cu.entry.has(i)).length, exitN = Cu.gap.size - entryN;
+    const ok1 = minD >= needC && ratio < 0.92 && entryN > 0 && exitN > 0 && 1 / (maxCk || 1e-9) >= 12;
+    if (!ok1) cutOk = false;
+    cutTxt.push(`${ok1 ? '' : '✘'}捷徑 ${Cu.L.toFixed(0)}/${(Cu.s2 - Cu.s1).toFixed(0)}m=${(ratio * 100).toFixed(0)}% 離主路 ${minD.toFixed(1)}(需${needC.toFixed(1)}) 彎R${(1 / (maxCk || 1e-9)).toFixed(0)} 缺口${entryN}/${exitN}`);
+  }
+  const ok = minGap >= need && 1 / maxK >= 11 && T.L >= 700 && T.L <= 1500 && maxG < 0.2 && cutOk;
   if (!ok) bad++;
-  console.log(`${ok ? '✔' : '✘'} ${def.name.padEnd(8, '　')} 長 ${T.L.toFixed(0)} m｜最急彎半徑 ${(1 / maxK).toFixed(1)} m（第 ${at} m）｜最近路段 ${minGap.toFixed(1)} m（需要 ${need.toFixed(1)}）${gapAt ? ' @' + gapAt.join('/') : ''}｜最大坡度 ${(maxG * 100).toFixed(1)}%`);
+  console.log(`${ok ? '✔' : '✘'} ${def.name.padEnd(8, '　')} 長 ${T.L.toFixed(0)} m｜最急彎半徑 ${(1 / maxK).toFixed(1)} m（第 ${at} m）｜最近路段 ${minGap.toFixed(1)} m（需要 ${need.toFixed(1)}）${gapAt ? ' @' + gapAt.join('/') : ''}｜最大坡度 ${(maxG * 100).toFixed(1)}%${cutTxt.length ? '\n    ' + cutTxt.join('\n    ') : ''}`);
   return T;
 });
 if (out && canvasMod) {
   const { createCanvas } = require(canvasMod);
-  const W = 420, cv = createCanvas(W * 4, W * 2), g = cv.getContext('2d');
+  const W = 420, cv = createCanvas(W * 4, W * Math.ceil(built.length / 4)), g = cv.getContext('2d');
   g.fillStyle = '#111'; g.fillRect(0, 0, cv.width, cv.height);
   built.forEach((T, n) => {
     const ox = (n % 4) * W, oy = Math.floor(n / 4) * W;
@@ -44,6 +61,7 @@ if (out && canvasMod) {
         g.beginPath(); g.moveTo(...P(T.x[i], T.z[i])); g.lineTo(...P(T.x[j], T.z[j])); g.stroke();
       }
     }
+    for (const Cu of T.cuts) { g.strokeStyle = '#ffa94d'; g.lineWidth = Cu.half * 2 * sc; g.beginPath(); for (let j = 0; j < Cu.n; j++) { const p = P(Cu.x[j], Cu.z[j]); j ? g.lineTo(...p) : g.moveTo(...p); } g.stroke(); }
     const dot = (i, d, col, r) => { const p = C.sampleAt(T, i * T.step, d); g.fillStyle = col; g.beginPath(); g.arc(...P(p.x, p.z), r, 0, 7); g.fill(); };
     for (const i of T.boxRows) for (const d of [-4.2, 0, 4.2]) dot(i, d, '#ffd23f', 3);
     for (const p of T.pads) for (let o = 0; o < p.len; o += 2) dot(p.i + o, p.d, '#ff3df5', 2.5);

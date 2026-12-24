@@ -1,14 +1,17 @@
-// 喵喵卡丁車 — 主程式：選單、操作、HUD、音效、大獎賽流程、計時賽幽靈車
+// 喵喵卡丁車 — 主程式：選單、操作、HUD、音效、大獎賽流程、計時賽幽靈車、車庫、線上排行榜
 import { KartRenderer, isMobile } from './render.js';
+import { Board } from './board.js';
 
-const C = window.KartCore, { TRACKS, CUPS } = window.KartTracks;
+const C = window.KartCore, { TRACKS, CUPS, mirrorDef } = window.KartTracks;
 const $ = id => document.getElementById(id);
 const DT = 1 / 60;
 const TRACK = Object.fromEntries(TRACKS.map(t => [t.id, t]));
-const BUILT = {};
-const built = id => BUILT[id] || (BUILT[id] = C.buildTrack(TRACK[id]));
+const BUILT = {}, MDEF = {};
+const defOf = (id, mir) => mir ? (MDEF[id] || (MDEF[id] = mirrorDef(TRACK[id]))) : TRACK[id];
+const built = (id, mir) => { const key = id + (mir ? '~m' : ''); return BUILT[key] || (BUILT[key] = C.buildTrack(defOf(id, mir))); };
 const PLAYABLE = C.CHARS.filter(c => !c.cpuOnly);
 const fmt = t => { if (t == null || !isFinite(t)) return '--:--.--'; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`; };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // ───────────────────────── 存檔 ─────────────────────────
 const Save = {
@@ -16,7 +19,26 @@ const Save = {
   put() { try { localStorage.setItem('mk-save', JSON.stringify(this.d)); } catch (e) { /* 空間不足就算了 */ } },
 };
 Save.d.tt = Save.d.tt || {}; Save.d.cups = Save.d.cups || {};
-Save.d.set = Object.assign({ sfx: true, music: true, ch: 'mochi', diff: 'normal' }, Save.d.set || {});
+Save.d.set = Object.assign({ sfx: true, music: true, ch: 'mochi', diff: 'normal', q: 'high', name: '', mirror: false }, Save.d.set || {});
+Save.d.fish = Save.d.fish || 0;                     // 錢包裡的小魚乾
+Save.d.own = Object.assign({ body: ['std'], wheel: ['std'], color: ['auto'], acc: ['none'] }, Save.d.own || {});
+Save.d.build = Object.assign({ body: 'std', wheel: 'std', color: 'auto', acc: 'none' }, Save.d.build || {});
+Save.d.mine = Save.d.mine || {};                    // 排行榜上自己上傳的紀錄 id
+
+// ───────────────────────── 改裝零件 ─────────────────────────
+const PARTS = { body: C.BODIES, wheel: C.WHEELS, color: C.COLORS, acc: C.ACCS };
+const PART_TAB = [['body', '🏎️ 車身'], ['wheel', '🛞 輪胎'], ['color', '🎨 顏色'], ['acc', '🎀 配件']];
+const partOf = (kind, id) => PARTS[kind].find(p => p.id === id) || PARTS[kind][0];
+const buildStr = b => [b.body, b.wheel, b.color, b.acc].join('.');
+function parseBuild(s) {
+  const a = String(s || '').split('.'), b = {};
+  PART_TAB.forEach(([kind], i) => { b[kind] = PARTS[kind].some(p => p.id === a[i]) ? a[i] : PARTS[kind][0].id; });
+  return b;
+}
+function randomBuild() {   // 電腦對手隨機改裝（顏色維持角色色，比較好認）
+  const pick = (arr, keep) => Math.random() < keep ? arr[0].id : arr[1 + Math.floor(Math.random() * (arr.length - 1))].id;
+  return { body: pick(C.BODIES, 0.45), wheel: pick(C.WHEELS, 0.5), color: 'auto', acc: pick(C.ACCS, 0.4) };
+}
 
 // ───────────────────────── 音效（即時合成，不用音檔） ─────────────────────────
 const Snd = {
@@ -124,6 +146,8 @@ const SONGS = {   // MIDI 音高；0 = 休止
   title: { bpm: 118, leadType: 'triangle', lead: [72, 0, 76, 79, 0, 76, 74, 0, 72, 0, 69, 72, 0, 74, 76, 0, 77, 0, 76, 74, 0, 72, 74, 0, 76, 0, 72, 69, 0, 67, 69, 0], bass: [48, 48, 45, 45, 41, 41, 43, 43] },
   taiwan: { bpm: 142, lead: [76, 79, 81, 0, 79, 76, 74, 0, 72, 74, 76, 0, 79, 0, 76, 0, 81, 84, 81, 79, 76, 0, 74, 76, 79, 0, 76, 74, 72, 0, 74, 0], bass: [45, 45, 52, 52, 50, 50, 52, 52] },
   cat: { bpm: 150, lead: [72, 0, 75, 77, 79, 0, 77, 75, 72, 0, 70, 72, 75, 0, 72, 0, 79, 0, 82, 79, 77, 0, 75, 77, 79, 0, 77, 75, 72, 0, 70, 0], bass: [48, 48, 51, 51, 46, 46, 43, 43] },
+  island: { bpm: 136, leadType: 'triangle', lead: [74, 0, 78, 81, 0, 78, 81, 83, 0, 81, 78, 0, 76, 78, 74, 0, 79, 0, 83, 86, 0, 83, 81, 79, 0, 78, 76, 0, 74, 76, 78, 0], bass: [50, 50, 55, 55, 47, 47, 45, 45] },
+  star: { bpm: 156, lead: [77, 81, 84, 0, 81, 77, 0, 79, 82, 86, 0, 82, 79, 0, 76, 79, 81, 0, 84, 0, 81, 77, 0, 74, 77, 0, 79, 81, 0, 77, 76, 0], bass: [41, 41, 46, 46, 43, 43, 48, 48] },
   win: { bpm: 120, leadType: 'triangle', lead: [72, 76, 79, 84, 0, 79, 84, 0, 86, 84, 79, 76, 79, 0, 0, 0], bass: [48, 52, 55, 53] },
 };
 
@@ -157,45 +181,59 @@ function readInput(k, dt) {
 }
 
 // ───────────────────────── 畫面切換 ─────────────────────────
-const App = { scene: 'title', mode: 'race', ch: Save.d.set.ch, diff: Save.d.set.diff, cup: null, cupIdx: 0, cupPts: null, trackId: null, R: null, paused: false, acc: 0, doneShown: false, ghostRec: null, ghostPlay: null, hud: {} };
+const App = { scene: 'title', mode: 'race', ch: Save.d.set.ch, diff: Save.d.set.diff, mirror: false, cup: null, cupIdx: 0, cupPts: null, cpuB: {}, trackId: null, R: null, paused: false, acc: 0, doneShown: false, ghostRec: null, ghostPlay: null, ghostVs: null, hud: {} };
 let RND;
 function show(id) {
   for (const s of document.querySelectorAll('.screen')) s.classList.toggle('hidden', s.id !== id);
   document.body.dataset.scene = id;
 }
 function goTitle() {
-  App.scene = 'title'; App.R = null; show('title');
+  App.scene = 'title'; App.R = null; App.ghostVs = null; show('title');
   const t = TRACKS[Math.floor(Math.random() * TRACKS.length)];
   RND.setTrack(t, built(t.id));
   Snd.music('title');
+  syncFish();
 }
+function syncFish() { for (const el of document.querySelectorAll('.fishTag')) el.textContent = `🐟 小魚乾 ${Save.d.fish}`; }
 function goChars(mode) {
-  App.mode = mode; App.scene = 'chars'; show('chars');
-  $('diffRow').classList.toggle('hidden', mode === 'tt');
+  if (mode) App.mode = mode;
+  App.scene = 'chars'; show('chars');
+  $('diffRow').classList.toggle('hidden', App.mode === 'tt');
   renderChars();
-  RND.showcase(App.ch);
+  RND.showcase(App.ch, Save.d.build);
 }
 function renderChars() {
   const box = $('charList'); box.innerHTML = '';
   for (const c of PLAYABLE) {
     const b = document.createElement('button'); b.className = 'char' + (c.id === App.ch ? ' sel' : '');
     b.innerHTML = `<span class="dot" style="background:${c.kart}"></span><b>${c.name}</b>`;
-    b.onclick = () => { Snd.play('meow'); App.ch = c.id; Save.d.set.ch = c.id; Save.put(); renderChars(); RND.showcase(c.id); };
+    b.onclick = () => { Snd.play('meow'); App.ch = c.id; Save.d.set.ch = c.id; Save.put(); renderChars(); RND.showcase(c.id, Save.d.build); };
     box.appendChild(b);
   }
   const c = C.CHAR[App.ch];
   // 能力條：用 6 位角色的最小～最大值換算成 25%～100%
   const bar = (label, key) => { const vs = PLAYABLE.map(p => p[key]), lo = Math.min(...vs), hi = Math.max(...vs); return `<div class="stat"><span>${label}</span><i><em style="width:${Math.round(25 + 75 * (c[key] - lo) / ((hi - lo) || 1))}%"></em></i></div>`; };
-  $('charInfo').innerHTML = `<h3>${c.name}</h3><p>${c.desc}</p>${bar('極速', 'spd')}${bar('加速', 'acc')}${bar('操控', 'hdl')}${bar('重量', 'wt')}`;
+  const bd = Save.d.build;
+  $('charInfo').innerHTML = `<h3>${c.name}</h3><p>${c.desc}</p>${bar('極速', 'spd')}${bar('加速', 'acc')}${bar('操控', 'hdl')}${bar('重量', 'wt')}<p class="buildLine">🔧 ${partOf('body', bd.body).name}・${partOf('wheel', bd.wheel).name}${bd.acc !== 'none' ? '・' + partOf('acc', bd.acc).name : ''}</p>`;
   for (const b of document.querySelectorAll('#diffRow button')) b.classList.toggle('sel', b.dataset.d === App.diff);
 }
+const medalKey = () => App.diff + (App.mirror ? 'M' : '');
+function syncMirror() {
+  const b = $('mirBtn'), ok = !!Save.d.mirrorOK;
+  b.classList.toggle('hidden', App.mode === 'tt');
+  b.disabled = !ok;
+  b.textContent = ok ? (App.mirror ? '🪞 鏡像模式：開' : '🪞 鏡像模式：關') : '🔒 鏡像模式（拿到任一大獎賽冠軍解鎖）';
+  b.classList.toggle('on', ok && App.mirror);
+}
 function goTracks() {
-  App.scene = 'tracks'; show('tracks');
+  App.scene = 'tracks'; App.ghostVs = null; show('tracks');
+  App.mirror = !!(Save.d.mirrorOK && Save.d.set.mirror && App.mode !== 'tt');
+  syncMirror();
   const box = $('trackList'); box.innerHTML = '';
   if (App.mode === 'cup') {
     $('tracksTitle').textContent = '選擇大獎賽';
     for (const cup of CUPS) {
-      const medal = (Save.d.cups[cup.id] || {})[App.diff];
+      const medal = (Save.d.cups[cup.id] || {})[medalKey()];
       const b = document.createElement('button'); b.className = 'cup';
       b.innerHTML = `<div class="em">${cup.emoji}</div><b>${cup.name}</b><small>${cup.tracks.map(id => TRACK[id].name).join('・')}</small>${medal ? `<div class="medal">${['🥇', '🥈', '🥉'][medal - 1]}</div>` : ''}`;
       b.onclick = () => { Snd.play('click'); startCup(cup); };
@@ -220,15 +258,19 @@ function goTracks() {
 function rivals(n) {   // 其他 7 位對手（固定順序）
   return C.CHARS.map(c => c.id).filter(id => id !== App.ch).slice(0, n);
 }
+function newCpuBuilds() { App.cpuB = {}; for (const c of C.CHARS) App.cpuB[c.id] = randomBuild(); }
 function startCup(cup) {
   App.cup = cup; App.cupIdx = 0;
   const all = [App.ch, ...rivals(7)];
   App.cupPts = all.map(id => ({ ch: id, pts: 0, human: id === App.ch }));
+  newCpuBuilds();
   startRace(cup.tracks[0]);
 }
 function startRace(trackId) {
   App.trackId = trackId; App.scene = 'race'; App.paused = false; App.doneShown = false; App.acc = 0;
-  const def = TRACK[trackId], T = built(trackId);
+  if (App.mode === 'tt') App.mirror = false;
+  if (App.mode === 'race') newCpuBuilds();
+  const def = defOf(trackId, App.mirror), T = built(trackId, App.mirror);
   let chars, humanSlot;
   if (App.mode === 'tt') { chars = [App.ch]; humanSlot = 0; }
   else if (App.mode === 'cup' && App.cupIdx > 0) {
@@ -239,19 +281,37 @@ function startRace(trackId) {
     // 人類放在陣列第 0 個；格位依積分由低到高（積分最高的排最後面）
     humanSlot = order.findIndex(o => o.human);
   } else { chars = [App.ch, ...rivals(7)]; humanSlot = 7; }
-  const R = C.createRace({ track: T, chars, human: 0, humanSlot, diff: App.mode === 'tt' ? 'normal' : App.diff, mode: App.mode === 'tt' ? 'tt' : 'race', seed: (Date.now() & 0xffff) + 7, countdown: 4 });
+  const builds = chars.map((c, i) => i === 0 ? Save.d.build : (App.cpuB[c] || randomBuild()));
+  const R = C.createRace({ track: T, chars, builds, human: 0, humanSlot, diff: App.mode === 'tt' ? 'normal' : App.diff, mode: App.mode === 'tt' ? 'tt' : 'race', seed: (Date.now() & 0xffff) + 7, countdown: 4 });
   App.R = R; App.hud = {};
   if (App.mode === 'cup') App.cupPts.forEach(p => { p.pts0 = p.pts; });
   RND.setTrack(def, T); RND.attachRace(R);
-  // 計時賽：幽靈車
+  // 計時賽：幽靈車（線上下載的優先，沒有就用自己的最佳紀錄）
   App.ghostRec = []; App.ghostPlay = null;
-  if (App.mode === 'tt' && Save.d.tt[trackId] && Save.d.tt[trackId].ghost) { App.ghostPlay = Save.d.tt[trackId].ghost; RND.setGhost(Save.d.tt[trackId].ch || App.ch); }
+  let vsName = '';
+  if (App.mode === 'tt') {
+    const g = App.ghostVs && App.ghostVs.track === trackId ? App.ghostVs : localGhost(trackId);
+    if (g) { App.ghostPlay = g; RND.setGhost(g.ch || App.ch, g.build); vsName = g.name ? `👻 ${g.name}` : '👻 自己的最佳紀錄'; }
+  }
   show('hud'); buildMinimap(T);
-  $('hudTrack').textContent = `${def.emoji} ${def.name}`;
+  $('hudTrack').textContent = `${def.emoji} ${def.name}${App.mirror ? '（鏡像）' : ''}${vsName ? '　' + vsName : ''}`;
   $('bigMsg').textContent = ''; $('subMsg').textContent = '';
   $('startHint').classList.remove('hidden');
-  Snd.music(App.mode === 'tt' ? null : (def.cup === 0 ? 'taiwan' : 'cat'));
+  Snd.music(App.mode === 'tt' ? null : ['taiwan', 'cat', 'island', 'star'][def.cup] || 'cat');
   App.lastCount = 99;
+}
+// 自己的最佳紀錄幽靈車：新版存壓縮字串（每秒 10 筆），舊版存陣列（每秒 20 筆）
+function localGhost(trackId) {
+  const s = Save.d.tt[trackId]; if (!s) return null;
+  let pts = null, hz = 20;
+  try { if (s.gh) { pts = Board.decodeGhost(s.gh); hz = 10; } else if (s.ghost) pts = s.ghost; } catch (e) { pts = null; }
+  return pts && pts.length > 1 ? { track: trackId, pts, hz, ch: s.ch, build: s.b ? parseBuild(s.b) : null } : null;
+}
+function ghostAt(G, t) {   // 兩筆之間內插，看起來比較順
+  const p = G.pts, f = Math.max(0, t) * G.hz, i = Math.floor(f);
+  if (i >= p.length - 1) return p[p.length - 1];
+  const a = p[i], b = p[i + 1], u = f - i, dh = Math.atan2(Math.sin(b[3] - a[3]), Math.cos(b[3] - a[3]));
+  return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + dh * u];
 }
 function togglePause(force) {
   if (App.scene !== 'race' || (App.R && App.R.phase === 'done' && App.doneShown)) return;
@@ -311,6 +371,15 @@ function buildMinimap(T) {
     for (let i = 0; i <= T.N; i += 3) { const [x, y] = P(T.x[i % T.N], T.z[i % T.N]); i ? b.lineTo(x, y) : b.moveTo(x, y); }
     b.closePath(); b.stroke();
   }
+  // 捷徑（橘色虛線）
+  for (const Cu of T.cuts || []) {
+    for (const [w, c, dash] of [[Cu.half * 2 * sc + 4, 'rgba(0,0,0,.4)', []], [Math.max(2, Cu.half * 2 * sc - 1), '#ffb35c', [5, 4]]]) {
+      b.strokeStyle = c; b.lineWidth = Math.max(2, w); b.setLineDash(dash); b.beginPath();
+      for (let i = 0; i < Cu.n; i += 2) { const [x, y] = P(Cu.x[i], Cu.z[i]); i ? b.lineTo(x, y) : b.moveTo(x, y); }
+      b.stroke();
+    }
+    b.setLineDash([]);
+  }
   const [sx, sy] = P(T.x[0], T.z[0]); b.fillStyle = '#ff5fa2'; b.fillRect(sx - 4, sy - 4, 8, 8);
   mini = { g, bg, P, S };
 }
@@ -364,13 +433,18 @@ function showResults() {
   Snd.music('win');
   const T = R.T, def = TRACK[App.trackId];
   let html = '', title = '', btns = '';
+  const me = R.karts[0];
+  let gain = 0;
   if (App.mode === 'tt') {
-    const k = R.karts[0], prev = Save.d.tt[App.trackId], time = k.finishT;
+    const k = me, prev = Save.d.tt[App.trackId], time = k.finishT;
     const isBest = !prev || time < prev.time;
-    if (isBest) { Save.d.tt[App.trackId] = { time, ch: App.ch, laps: k.lapTimes.slice(), ghost: App.ghostRec }; Save.put(); }
+    let gh = null; try { gh = Board.encodeGhost(App.ghostRec, 20); } catch (e) { gh = null; }
+    if (isBest) { Save.d.tt[App.trackId] = { time, ch: App.ch, laps: k.lapTimes.slice(), gh, b: buildStr(Save.d.build) }; gain = prev ? 3 : 2; }
+    App.lastRun = { track: App.trackId, time, ch: App.ch, b: buildStr(Save.d.build), ghost: App.ghostRec.slice(), sent: false };
     title = isBest ? '🏆 新紀錄！' : '計時賽結果';
-    html = `<div class="ttBox"><div class="big">${fmt(time)}</div>${k.lapTimes.map((t, i) => `<div>第 ${i + 1} 圈　${fmt(t)}</div>`).join('')}<div class="prev">${prev ? (isBest ? `舊紀錄 ${fmt(prev.time)}（快了 ${(prev.time - time).toFixed(2)} 秒）` : `最佳紀錄 ${fmt(prev.time)}（差 ${(time - prev.time).toFixed(2)} 秒）`) : '第一筆紀錄！下次會有幽靈車陪你跑'}</div></div>`;
-    btns = `<button class="btn" data-a="again">再跑一次</button><button class="btn blue" data-a="tracks">換賽道</button><button class="btn gray" data-a="title">回標題</button>`;
+    const vs = App.ghostPlay && App.ghostPlay.name ? `<div class="prev">👻 對手 ${esc(App.ghostPlay.name)}：${fmt(App.ghostPlay.t)}（${time < App.ghostPlay.t ? `你贏了 ${(App.ghostPlay.t - time).toFixed(2)} 秒！` : `差 ${(time - App.ghostPlay.t).toFixed(2)} 秒`}）</div>` : '';
+    html = `<div class="ttBox"><div class="big">${fmt(time)}</div>${k.lapTimes.map((t, i) => `<div>第 ${i + 1} 圈　${fmt(t)}</div>`).join('')}<div class="prev">${prev ? (isBest ? `舊紀錄 ${fmt(prev.time)}（快了 ${(prev.time - time).toFixed(2)} 秒）` : `最佳紀錄 ${fmt(prev.time)}（差 ${(time - prev.time).toFixed(2)} 秒）`) : '第一筆紀錄！下次會有幽靈車陪你跑'}</div>${vs}</div><div id="upMsg" class="upMsg"></div>`;
+    btns = `<button class="btn" data-a="again">再跑一次</button><button class="btn green" data-a="upload">🌐 上傳排行榜</button><button class="btn blue" data-a="tracks">換賽道</button><button class="btn gray" data-a="title">回標題</button>`;
   } else {
     title = `${def.emoji} ${def.name}`;
     if (App.mode === 'cup') for (const r of rows) { const e = App.cupPts.find(p => p.ch === r.ch); e.pts += r.pts; }
@@ -380,21 +454,164 @@ function showResults() {
       btns = last ? `<button class="btn" data-a="cupEnd">看總成績</button>` : `<button class="btn" data-a="cupNext">下一場：${TRACK[App.cup.tracks[App.cupIdx + 1]].name}</button>`;
       btns += `<button class="btn gray" data-a="title">放棄回標題</button>`;
     } else btns = `<button class="btn" data-a="again">再比一次</button><button class="btn blue" data-a="tracks">換賽道</button><button class="btn gray" data-a="title">回標題</button>`;
+    // 小魚乾：撿到的 + 名次獎勵
+    gain = me.coins + ([5, 3, 2, 1][me.rank] || 0);
   }
-  $('resTitle').textContent = title; $('resBody').innerHTML = html; $('resBtns').innerHTML = btns;
+  if (gain) { Save.d.fish += gain; }
+  Save.put();
+  const fishLine = gain ? `<div class="fishGain">🐟 +${gain} 小魚乾（現在有 ${Save.d.fish}）</div>` : '';
+  $('resTitle').textContent = title; $('resBody').innerHTML = html + fishLine; $('resBtns').innerHTML = btns;
   void T;
 }
 function showCupEnd() {
   App.scene = 'cupEnd'; show('results');
   const st = App.cupPts.slice().sort((a, b) => b.pts - a.pts);
   const pos = st.findIndex(s => s.human) + 1;
-  if (pos <= 3) { const c = Save.d.cups[App.cup.id] = Save.d.cups[App.cup.id] || {}; if (!c[App.diff] || pos < c[App.diff]) c[App.diff] = pos; Save.put(); }
-  $('resTitle').textContent = `${App.cup.emoji} ${App.cup.name} 總成績（${C.DIFFS.find(d => d.id === App.diff).name}）`;
+  let extra = '';
+  if (pos <= 3) {
+    const c = Save.d.cups[App.cup.id] = Save.d.cups[App.cup.id] || {}, key = medalKey();
+    if (!c[key] || pos < c[key]) c[key] = pos;
+    const bonus = [20, 10, 5][pos - 1]; Save.d.fish += bonus;
+    extra += `<div class="fishGain">🐟 大獎賽獎金 +${bonus}（現在有 ${Save.d.fish}）</div>`;
+    if (pos === 1 && !Save.d.mirrorOK) { Save.d.mirrorOK = true; extra += '<div class="unlock">🪞 解鎖「鏡像模式」！賽道左右相反，在選賽道畫面打開</div>'; }
+    Save.put();
+  }
+  $('resTitle').textContent = `${App.cup.emoji} ${App.cup.name} 總成績（${C.DIFFS.find(d => d.id === App.diff).name}${App.mirror ? '・鏡像' : ''}）`;
   const trophy = pos <= 3 ? `<div class="trophy">${['🥇', '🥈', '🥉'][pos - 1]}</div><div class="trophyTxt">${['冠軍！太厲害了！', '亞軍！很棒喔！', '季軍！再接再厲！'][pos - 1]}</div>` : `<div class="trophyTxt">第 ${pos} 名，再挑戰一次吧！</div>`;
-  $('resBody').innerHTML = trophy + '<table class="res">' + st.map((s, i) => `<tr class="${s.human ? 'me' : ''}"><td class="p">${i + 1}</td><td><span class="dot" style="background:${C.CHAR[s.ch].kart}"></span>${C.CHAR[s.ch].name}</td><td class="pts">${s.pts} 分</td></tr>`).join('') + '</table>';
+  $('resBody').innerHTML = trophy + extra + '<table class="res">' + st.map((s, i) => `<tr class="${s.human ? 'me' : ''}"><td class="p">${i + 1}</td><td><span class="dot" style="background:${C.CHAR[s.ch].kart}"></span>${C.CHAR[s.ch].name}</td><td class="pts">${s.pts} 分</td></tr>`).join('') + '</table>';
   $('resBtns').innerHTML = `<button class="btn" data-a="cupAgain">再挑戰一次</button><button class="btn blue" data-a="tracks">選其他大獎賽</button><button class="btn gray" data-a="title">回標題</button>`;
   Snd.play('finish');
 }
+// ───────────────────────── 車庫（用小魚乾買零件） ─────────────────────────
+const GR = { tab: 'body', prev: null };
+const STAT_KEYS = [['spd', '極速'], ['acc', '加速'], ['hdl', '操控'], ['wt', '重量'], ['off', '越野']];
+const STAT_RANGE = (() => {   // 所有角色 × 車身 × 輪胎的最小～最大值，換算成能力條
+  const r = {}; for (const [k] of STAT_KEYS) r[k] = [1e9, -1e9];
+  for (const c of PLAYABLE) for (const bo of C.BODIES) for (const w of C.WHEELS) { const s = C.kartStats(c.id, { body: bo.id, wheel: w.id }); for (const [k] of STAT_KEYS) { r[k][0] = Math.min(r[k][0], s[k]); r[k][1] = Math.max(r[k][1], s[k]); } }
+  return r;
+})();
+const statPct = (k, v) => Math.round(15 + 85 * (v - STAT_RANGE[k][0]) / ((STAT_RANGE[k][1] - STAT_RANGE[k][0]) || 1));
+function goGarage() {
+  App.garageFrom = App.scene === 'chars' ? 'chars' : 'title';
+  App.scene = 'garage'; show('garage'); GR.prev = null;
+  renderGarage(true);
+}
+function previewBuild() { const b = Object.assign({}, Save.d.build); if (GR.prev) b[GR.prev.kind] = GR.prev.id; return b; }
+function swatch(id) { return id === 'auto' ? C.CHAR[App.ch].kart : id === 'gold' ? 'linear-gradient(135deg,#fff3a0,#ffb020 50%,#fff3a0)' : id; }
+function renderGarage(reshow) {
+  syncFish();
+  $('gChar').textContent = `車手：${C.CHAR[App.ch].name}`;
+  $('gTabs').innerHTML = PART_TAB.map(([k, n]) => `<button class="gtab${k === GR.tab ? ' sel' : ''}" data-g-tab="${k}">${n}</button>`).join('');
+  const own = Save.d.own[GR.tab];
+  $('gList').innerHTML = PARTS[GR.tab].map(p => {
+    const owned = own.includes(p.id), eq = Save.d.build[GR.tab] === p.id, pv = GR.prev && GR.prev.kind === GR.tab && GR.prev.id === p.id;
+    const icon = GR.tab === 'color' ? `<span class="sw" style="background:${swatch(p.id)}"></span>` : `<span class="ic">${p.icon || ''}</span>`;
+    return `<button class="part${eq ? ' eq' : ''}${pv ? ' pv' : ''}${owned ? '' : ' lock'}" data-g-part="${esc(p.id)}">${icon}<b>${p.name}</b><small>${eq ? '✅ 使用中' : owned ? '已擁有' : `🐟 ${p.price}`}</small></button>`;
+  }).join('');
+  // 右邊：零件說明＋能力比較
+  const kind = GR.prev ? GR.prev.kind : GR.tab, p = partOf(kind, GR.prev ? GR.prev.id : Save.d.build[kind]);
+  const now = C.kartStats(App.ch, Save.d.build), nb = C.kartStats(App.ch, previewBuild());
+  const bars = STAT_KEYS.map(([k, n]) => {
+    const a = statPct(k, now[k]), b = statPct(k, nb[k]), d = b - a;
+    return `<div class="stat"><span>${n}</span><i><em style="width:${b}%"></em></i><span class="delta ${d > 0 ? 'up' : d < 0 ? 'dn' : ''}">${d > 0 ? '▲' : d < 0 ? '▼' : ''}</span></div>`;
+  }).join('');
+  let act = '';
+  if (GR.prev) {
+    const can = Save.d.fish >= p.price;
+    act = `<button class="btn${can ? ' green' : ' gray'}" data-a="buy"${can ? '' : ' disabled'}>購買 🐟 ${p.price}</button>${can ? '' : `<div class="need">還差 ${p.price - Save.d.fish} 隻小魚乾，去比賽賺吧！</div>`}`;
+  }
+  $('gInfo').innerHTML = `<h3>${GR.tab === 'color' || kind === 'color' ? '' : (p.icon || '') + ' '}${p.name}</h3><p>${p.desc || (kind === 'color' ? '換一個車身顏色' : kind === 'acc' ? '戴在車手身上的小裝飾' : '')}</p>${bars}<div class="gAct">${act}</div>`;
+  if (reshow) RND.showcase(App.ch, previewBuild(), true);
+}
+function buyPart() {
+  if (!GR.prev) return;
+  const p = partOf(GR.prev.kind, GR.prev.id);
+  if (Save.d.fish < p.price) return;
+  Save.d.fish -= p.price; Save.d.own[GR.prev.kind].push(p.id); Save.d.build[GR.prev.kind] = p.id; GR.prev = null; Save.put();
+  Snd.play('box'); renderGarage(true);
+}
+$('garage').addEventListener('click', e => {
+  const t = e.target.closest('[data-g-tab]'), p = e.target.closest('[data-g-part]');
+  if (t) { Snd.play('click'); GR.tab = t.dataset.gTab; renderGarage(false); }
+  else if (p) {
+    Snd.play('click');
+    const id = p.dataset.gPart;
+    if (Save.d.own[GR.tab].includes(id)) { Save.d.build[GR.tab] = id; GR.prev = null; Save.put(); }
+    else GR.prev = { kind: GR.tab, id };
+    renderGarage(true);
+  }
+});
+
+// ───────────────────────── 線上排行榜 ─────────────────────────
+const BD = { track: TRACKS[0].id, rows: null, err: null, busy: false, seq: 0 };
+function goBoard(track) {
+  App.scene = 'board'; show('board'); if (track) BD.track = track;
+  $('bTracks').innerHTML = CUPS.map(cup => cup.tracks.map(id => `<button class="chip${id === BD.track ? ' sel' : ''}" data-b-track="${id}">${TRACK[id].emoji} ${TRACK[id].name}</button>`).join('')).join('');
+  loadBoard();
+}
+async function loadBoard() {
+  const seq = ++BD.seq; BD.rows = null; BD.err = null; renderBoard();
+  try { const rows = await Board.top(BD.track); if (seq === BD.seq) BD.rows = rows; }
+  catch (e) { if (seq === BD.seq) BD.err = e; }
+  if (seq === BD.seq) renderBoard();
+}
+function renderBoard() {
+  for (const c of document.querySelectorAll('#bTracks .chip')) c.classList.toggle('sel', c.dataset.bTrack === BD.track);
+  const def = TRACK[BD.track], mine = Save.d.mine[BD.track] || [], my = Save.d.tt[BD.track];
+  let html = `<div class="bHead"><b>${def.emoji} ${def.name}</b><span>我的最佳：${my ? fmt(my.time) : '還沒有紀錄'}</span></div>`;
+  if (BD.err) html += '<div class="bNote">😿 連不上排行榜。請檢查網路，或排行榜還沒開放。</div>';
+  else if (!BD.rows) html += '<div class="bNote">讀取中…</div>';
+  else if (!BD.rows.length) html += '<div class="bNote">還沒有人上傳，去計時賽搶第一名吧！</div>';
+  else html += '<table class="res">' + BD.rows.map((r, i) => { const ch = C.CHAR[r.c]; return `<tr class="${mine.includes(r.id) ? 'me' : ''}"><td class="p">${i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</td><td class="nm">${esc(r.n)}</td><td><span class="dot" style="background:${ch ? ch.kart : '#999'}"></span>${ch ? ch.name : '?'}</td><td>${fmt(r.t / 1000)}</td><td class="vs"><button class="btn small blue" data-a="vs" data-i="${i}">👻 比賽</button></td></tr>`; }).join('') + '</table>';
+  $('bList').innerHTML = html;
+  $('bTop').classList.toggle('hidden', !(BD.rows && BD.rows.length));
+  $('bMsg').textContent = '';
+}
+$('bTracks').addEventListener('click', e => { const c = e.target.closest('[data-b-track]'); if (!c || c.dataset.bTrack === BD.track) return; Snd.play('click'); BD.track = c.dataset.bTrack; loadBoard(); });
+async function raceVs(i) {
+  const r = BD.rows && BD.rows[i]; if (!r || BD.busy) return;
+  BD.busy = true; $('bMsg').textContent = '下載幽靈車中…';
+  try {
+    const pts = await Board.ghost(BD.track, r.id);
+    if (!pts || pts.length < 2) { $('bMsg').textContent = '這筆紀錄沒有幽靈車資料'; return; }
+    if (App.scene !== 'board') return;
+    App.mode = 'tt'; App.mirror = false;
+    App.ghostVs = { track: BD.track, pts, hz: 10, ch: C.CHAR[r.c] ? r.c : 'mochi', build: parseBuild(r.b), name: r.n, t: r.t / 1000 };
+    startRace(BD.track);
+  } catch (e) { $('bMsg').textContent = '下載失敗，請稍後再試'; }
+  finally { BD.busy = false; }
+}
+// 計時賽結果 → 輸入暱稱 → 上傳
+function openNameDlg() {
+  if (!App.lastRun || App.lastRun.sent) return;
+  $('nameIn').value = Save.d.set.name || ''; $('nameMsg').textContent = '';
+  $('nameDlg').classList.remove('hidden'); setTimeout(() => $('nameIn').focus(), 60);
+}
+function upMsg(t) { const el = $('upMsg'); if (el) el.textContent = t; }
+async function doUpload() {
+  const L = App.lastRun; if (!L || L.sent) return;
+  const n = $('nameIn').value.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 10);
+  if (!n) { $('nameMsg').textContent = '請輸入暱稱（最多 10 個字）'; return; }
+  Save.d.set.name = n; Save.put(); $('nameDlg').classList.add('hidden');
+  L.sent = true;
+  const btn = document.querySelector('#resBtns [data-a=upload]');
+  if (btn) { btn.disabled = true; btn.textContent = '上傳中…'; }
+  upMsg('');
+  try {
+    const id = await Board.submit(L.track, { n, t: L.time, c: L.ch, b: L.b }, L.ghost, 20);
+    if (!id) throw new Error('no id');
+    const list = Save.d.mine[L.track] = Save.d.mine[L.track] || []; list.push(id); if (list.length > 30) list.shift(); Save.put();
+    let rank = '';
+    try { const rows = await Board.top(L.track); const i = rows.findIndex(r => r.id === id); rank = i >= 0 ? `目前排第 ${i + 1} 名！` : '這次沒進前 50 名，再加油！'; } catch (e) { /* 只是查名次 */ }
+    upMsg('✅ 上傳成功！' + rank);
+    if (btn) btn.textContent = '✅ 已上傳';
+  } catch (e) {
+    L.sent = false; upMsg('❌ 上傳失敗（網路不穩，或排行榜還沒開放）');
+    if (btn) { btn.disabled = false; btn.textContent = '🌐 再試一次'; }
+  }
+}
+$('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doUpload(); } });
+
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
   Snd.init(); Snd.play('click');
@@ -402,7 +619,16 @@ document.addEventListener('click', e => {
   if (a === 'cup' || a === 'race' || a === 'tt') goChars(a);
   else if (a === 'next') goTracks();
   else if (a === 'title') { togglePause(false); goTitle(); }
-  else if (a === 'back') { if (App.scene === 'tracks') goChars(App.mode); else goTitle(); }
+  else if (a === 'back') { if (App.scene === 'tracks' || (App.scene === 'garage' && App.garageFrom === 'chars')) goChars(App.mode); else goTitle(); }
+  else if (a === 'garage') goGarage();
+  else if (a === 'buy') buyPart();
+  else if (a === 'board') goBoard(App.trackId && TRACK[App.trackId] ? App.trackId : null);
+  else if (a === 'vs') raceVs(+b.dataset.i || 0);
+  else if (a === 'upload') openNameDlg();
+  else if (a === 'nameOk') doUpload();
+  else if (a === 'nameCancel') $('nameDlg').classList.add('hidden');
+  else if (a === 'mirror') { if (Save.d.mirrorOK) { Save.d.set.mirror = !App.mirror; Save.put(); goTracks(); } }
+  else if (a === 'quality') { Save.d.set.q = Save.d.set.q === 'low' ? 'high' : 'low'; Save.put(); syncToggles(); setTimeout(() => location.reload(), 150); }
   else if (a === 'again') startRace(App.trackId);
   else if (a === 'tracks') goTracks();
   else if (a === 'cupNext') { App.cupIdx++; startRace(App.cup.tracks[App.cupIdx]); }
@@ -417,7 +643,7 @@ document.addEventListener('click', e => {
   else if (a === 'pause') togglePause(true);
 });
 for (const b of document.querySelectorAll('#diffRow button')) b.addEventListener('click', () => { App.diff = b.dataset.d; Save.d.set.diff = App.diff; Save.put(); renderChars(); });
-function syncToggles() { for (const el of document.querySelectorAll('[data-a=sfx]')) el.textContent = Save.d.set.sfx ? '🔊 音效：開' : '🔇 音效：關'; for (const el of document.querySelectorAll('[data-a=music]')) el.textContent = Save.d.set.music ? '🎵 音樂：開' : '🎵 音樂：關'; }
+function syncToggles() { for (const el of document.querySelectorAll('[data-a=sfx]')) el.textContent = Save.d.set.sfx ? '🔊 音效：開' : '🔇 音效：關'; for (const el of document.querySelectorAll('[data-a=music]')) el.textContent = Save.d.set.music ? '🎵 音樂：開' : '🎵 音樂：關'; for (const el of document.querySelectorAll('[data-a=quality]')) el.textContent = Save.d.set.q === 'low' ? '🔋 畫質：省電' : '✨ 畫質：高'; }
 
 // ───────────────────────── 主迴圈 ─────────────────────────
 let last = performance.now();
@@ -444,20 +670,20 @@ function frame(now) {
       updateHud(R, n * DT);
       RND.update(Math.max(n * DT, 1e-4), 0);
       R.events = [];
-      if (App.ghostPlay) { const gi = Math.floor(Math.max(0, R.t) * 20); RND.moveGhost(R.t >= 0 ? App.ghostPlay[Math.min(gi, App.ghostPlay.length - 1)] : App.ghostPlay[0]); }
+      if (App.ghostPlay) RND.moveGhost(ghostAt(App.ghostPlay, R.t));
       Snd.engine(k, R.t > -4 && !App.paused);
       if (R.phase === 'done' && !App.doneShown && R.t - R.doneT > 3) showResults();
     }
   } else {
     Snd.engine(null, false);
-    if (App.scene === 'chars') RND.renderShowcase(dt);
+    if (App.scene === 'chars' || App.scene === 'garage') RND.renderShowcase(dt);
     else if (RND.T) RND.titleFly(dt);
   }
 }
 
 // ───────────────────────── 啟動 ─────────────────────────
 function boot() {
-  RND = new KartRenderer($('cv'));
+  RND = new KartRenderer($('cv'), Save.d.set.q);
   window.addEventListener('resize', () => RND.resize());
   for (const [id, key] of [['tL', 'left'], ['tR', 'right'], ['tDrift', 'drift'], ['tItem', 'item'], ['tBrake', 'brake']]) bindTouch($(id), key);
   document.documentElement.classList.toggle('touch', isMobile || matchMedia('(pointer: coarse)').matches);
@@ -467,4 +693,4 @@ function boot() {
   document.addEventListener('pointerdown', () => Snd.init(), { once: false });
 }
 boot();
-window.MK = { App, C, RND: () => RND, startRace, goChars, goTracks, startCup, showResults, Save, Keys, Touch };
+window.MK = { App, C, RND: () => RND, startRace, goChars, goTracks, startCup, showResults, showCupEnd, goGarage, goBoard, Board, Save, Keys, Touch, built };

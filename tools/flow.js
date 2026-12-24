@@ -27,7 +27,7 @@ const ok = (c, msg) => { console.log((c ? '✔ ' : '✘ ') + msg); if (!c) fails
   // 快轉：玩家車交給電腦開，跑到全部結束後再多跑 4 秒（讓遊戲自己叫出結果畫面）
   const finish = () => p.evaluate(() => {
     const R = MK.App.R, k = R.karts[0];
-    k.auto = true; k.ai = { skill: 0.98, lane: 0, lineSkill: 0.9, noise: 0, noiseT: 0, itemT: 0, driftTier: 2, mul: 1, bad: 0 };
+    k.auto = true; k.ai = { skill: 0.98, lane: 0, lineSkill: 0.9, noise: 0, noiseT: 0, itemT: 0, driftTier: 2, mul: 1, bad: 0, cutPlan: [], cutTake: [] };
     let n = 0;
     while (R.phase !== 'done' && n < 60 * 400) {
       MK.C.stepRace(R, 1 / 60); n++;
@@ -90,7 +90,7 @@ const ok = (c, msg) => { console.log((c ? '✔ ' : '✘ ') + msg); if (!c) fails
   ok(await p.evaluate(() => MK.App.R.boxes.length === 0), '計時賽：沒有道具箱');
   await finish(); await sleep(900);
   ok(await scene() === 'results', '計時賽結果畫面');
-  const rec = await p.evaluate(id => { const r = MK.Save.d.tt[id]; return r && { time: r.time, ghost: r.ghost.length }; }, ttTrack);
+  const rec = await p.evaluate(id => { const r = MK.Save.d.tt[id]; return r && { time: r.time, ghost: r.gh ? MK.Board.decodeGhost(r.gh).length : 0, bytes: r.gh && r.gh.length }; }, ttTrack);
   ok(rec && rec.ghost > 100, '存下最佳時間與幽靈車 ' + JSON.stringify(rec));
   const saved = await p.evaluate(() => localStorage.getItem('mk-save').length);
   console.log('  存檔大小', saved, 'bytes');
@@ -99,7 +99,7 @@ const ok = (c, msg) => { console.log((c ? '✔ ' : '✘ ') + msg); if (!c) fails
   ok(await p.evaluate(() => !!MK.App.ghostPlay), '再跑一次 → 載入幽靈車');
   await sleep(4500 + 3000);   // 倒數 4 秒 + 跑 3 秒，用真實畫面迴圈
   await p.screenshot({ path: path.join(outDir, 'tt-ghost.png') });
-  const gd = await p.evaluate(() => { const R = MK.App.R, k = R.karts[0], gi = Math.floor(R.t * 20), g = MK.App.ghostPlay[gi]; return { t: R.t, dist: Math.hypot(g[0] - k.x, g[2] - k.z) }; });
+  const gd = await p.evaluate(() => { const R = MK.App.R, k = R.karts[0], G = MK.App.ghostPlay, g = G.pts[Math.min(G.pts.length - 1, Math.floor(R.t * G.hz))]; return { t: R.t, dist: Math.hypot(g[0] - k.x, g[2] - k.z) }; });
   console.log('  幽靈車與玩家距離（玩家沒按油門會停在原地附近）', gd);
 
   // ── 從存檔讀回 ──
