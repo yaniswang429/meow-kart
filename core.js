@@ -52,6 +52,9 @@ const ACCS = [
 const byId = a => Object.fromEntries(a.map(p => [p.id, p]));
 const BODY = byId(BODIES), WHEEL = byId(WHEELS);
 // 角色 + 車身 + 輪胎 → 實際能力
+// 甩尾時的轉向（弧度/秒）：放開方向鍵 = base，往內 = base+gain，往外 = base-gain
+// 舊值 1.3 / 0.62：放開時就轉太急，時速 100 公里圈半徑只有 21 公尺，一甩就切到內側
+const DRIFT = { base: 0.95, gain: 0.6 };
 const KART_R = 0.86;   // 卡丁車碰撞半徑（公尺）
 const SLIDE = 4.5;     // 追撞時後車往旁邊滑開的速度（公尺/秒）
 function kartStats(charId, build) {
@@ -496,7 +499,7 @@ function stepKart(R, k, dt) {
   let w;
   if (k.drift) {
     const sd = clamp(steer * k.drift, -1, 1);
-    w = k.drift * (1.3 + 0.62 * sd) * st.hdl;
+    w = k.drift * (DRIFT.base + DRIFT.gain * sd) * st.hdl;
     if (k.offroad) k.charge += dt * 0.3; else k.charge += dt * (0.85 + 0.45 * Math.abs(steer));
     const nt = k.charge > 2.5 ? 3 : k.charge > 1.6 ? 2 : k.charge > 0.8 ? 1 : 0;
     if (nt > k.tier) { k.tier = nt; R.events.push({ type: 'tier', k: k.id, tier: nt }); }
@@ -665,7 +668,7 @@ function results(R) {
   return rows;
 }
 
-const API = { CHARS, CHAR, BODIES, WHEELS, COLORS, ACCS, BODY, WHEEL, kartStats, DIFFS, ITEMS, POINTS, LAPS, buildTrack, sampleAt, createRace, stepRace, results, clamp, lerp, wrapA, rng };
+const API = { CHARS, CHAR, BODIES, WHEELS, COLORS, ACCS, BODY, WHEEL, kartStats, DRIFT, DIFFS, ITEMS, POINTS, LAPS, buildTrack, sampleAt, createRace, stepRace, results, clamp, lerp, wrapA, rng };
 root.KartCore = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
